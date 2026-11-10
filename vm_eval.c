@@ -1629,22 +1629,28 @@ rb_block_call2(VALUE obj, ID mid, int argc, const VALUE *argv,
     return rb_iterate0(iterate_method, (VALUE)&arg, ifunc, GET_EC());
 }
 
+/* Like rb_block_call, but with an ifunc the caller has already created. */
 VALUE
-rb_lambda_call(VALUE obj, ID mid, int argc, const VALUE *argv,
-               rb_block_call_func_t bl_proc, int min_argc, int max_argc,
-               VALUE data2)
+rb_block_call_ifunc(VALUE obj, ID mid, int argc, const VALUE *argv, struct vm_ifunc *ifunc)
 {
     struct iter_method_arg arg;
-    struct vm_ifunc *block;
 
-    if (!bl_proc) rb_raise(rb_eArgError, "NULL lambda function");
     arg.obj = obj;
     arg.mid = mid;
     arg.argc = argc;
     arg.argv = argv;
     arg.kw_splat = 0;
-    block = rb_vm_ifunc_new(bl_proc, (void *)data2, min_argc, max_argc);
-    return rb_iterate0(iterate_method, (VALUE)&arg, block, GET_EC());
+    return rb_iterate0(iterate_method, (VALUE)&arg, ifunc, GET_EC());
+}
+
+VALUE
+rb_lambda_call(VALUE obj, ID mid, int argc, const VALUE *argv,
+               rb_block_call_func_t bl_proc, int min_argc, int max_argc,
+               VALUE data2)
+{
+    if (!bl_proc) rb_raise(rb_eArgError, "NULL lambda function");
+    struct vm_ifunc *block = rb_vm_ifunc_new(bl_proc, (void *)data2, min_argc, max_argc);
+    return rb_block_call_ifunc(obj, mid, argc, argv, block);
 }
 
 static VALUE

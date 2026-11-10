@@ -1536,6 +1536,16 @@ rb_func_lambda_new(rb_block_call_func_t func, VALUE val, int min_argc, int max_a
     return cfunc_proc_new(rb_cProc, (VALUE)ifunc);
 }
 
+/* Like rb_proc_new (or a lambda if mid is idLambda), for a proc that is not
+ * tied to the frame creating it. Special variables accessed while it runs
+ * belong to its caller, as they would for the C function itself. */
+static VALUE
+func_proc_new(ID mid, rb_block_call_func_t func, VALUE val)
+{
+    struct vm_ifunc *ifunc = ifunc_new(func, (void *)val, 0, UNLIMITED_ARGUMENTS, true);
+    return rb_block_call_ifunc(rb_mRubyVMFrozenCore, mid, 0, 0, ifunc);
+}
+
 static const char proc_without_block[] = "tried to create Proc object without a block";
 
 static VALUE
@@ -4374,7 +4384,7 @@ method_to_proc(VALUE method)
      *   end
      * end
      */
-    procval = rb_block_call(rb_mRubyVMFrozenCore, idLambda, 0, 0, bmcall, method);
+    procval = func_proc_new(idLambda, bmcall, method);
     GetProcPtr(procval, proc);
     proc->header.is_from_method = 1;
     return procval;
@@ -4659,7 +4669,7 @@ make_curry_proc(VALUE proc, VALUE passed, VALUE arity)
     is_lambda = procp->header.is_lambda;
     rb_ary_freeze(passed);
     rb_ary_freeze(args);
-    proc = rb_proc_new(curry, args);
+    proc = func_proc_new(idProc, curry, args);
     GetProcPtr(proc, procp);
     procp->header.is_lambda = is_lambda;
     return proc;
@@ -4874,7 +4884,7 @@ rb_proc_compose_to_left(VALUE self, VALUE g)
         is_lambda = 1;
     }
 
-    proc = rb_proc_new(compose, args);
+    proc = func_proc_new(idProc, compose, args);
     GetProcPtr(proc, procp);
     procp->header.is_lambda = is_lambda;
 
@@ -4927,7 +4937,7 @@ rb_proc_compose_to_right(VALUE self, VALUE g)
     GetProcPtr(self, procp);
     is_lambda = procp->header.is_lambda;
 
-    proc = rb_proc_new(compose, args);
+    proc = func_proc_new(idProc, compose, args);
     GetProcPtr(proc, procp);
     procp->header.is_lambda = is_lambda;
 

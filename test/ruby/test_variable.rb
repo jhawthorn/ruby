@@ -451,6 +451,28 @@ class TestVariable < Test::Unit::TestCase
     RUBY
   end
 
+  def test_svar_from_c_method_procs
+    # Procs wrapping a method or other procs are not tied to the frame creating
+    # them. $~ set by a C method they call belongs to their caller, as it
+    # would with Method#call.
+    m = Module.new do
+      module_function
+
+      def to_proc_of(re) = re.method(:match).to_proc
+      def composed(re) = re.method(:match) >> ->(md) { md }
+      def curried(re) = re.method(:match).to_proc.curry
+
+      def call_from_method(pr, str)
+        pr.call(str)
+        $1
+      end
+    end
+
+    assert_equal "a", m.call_from_method(m.to_proc_of(/(a)/), "a")
+    assert_equal "b", m.call_from_method(m.composed(/(b)/), "b")
+    assert_equal "c", m.call_from_method(m.curried(/(c)/), "c")
+  end
+
 
   def test_global_variable_0
     assert_in_out_err(["-e", "$0='t'*1000;print $0"], "", /\At+\z/, [])
