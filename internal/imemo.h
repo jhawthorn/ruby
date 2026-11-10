@@ -95,6 +95,7 @@ struct vm_ifunc {
     struct vm_ifunc_argc argc;
 };
 #define IFUNC_YIELD_OPTIMIZABLE IMEMO_FL_USER0
+#define IFUNC_SVAR_ESCAPED IMEMO_FL_USER1 /* svar_lep points into a heap env, which must be marked */
 
 struct rb_imemo_tmpbuf_struct {
     VALUE flags;

@@ -75,6 +75,8 @@ VALUE vm_exec(rb_execution_context_t *);
 
 extern const char *const rb_debug_counter_names[];
 
+static VALUE *vm_ifunc_svar_lep(struct vm_ifunc *ifunc);
+
 PUREFUNC(static inline const VALUE *VM_EP_LEP(const VALUE *));
 static inline const VALUE *
 VM_EP_LEP(const VALUE *ep)
@@ -1761,22 +1763,10 @@ rb_vm_make_proc_lambda(const rb_execution_context_t *ec, const struct rb_capture
 
     if (code_type == imemo_ifunc) {
         struct vm_ifunc *ifunc = (struct vm_ifunc *)captured->code.val;
-        if (ifunc->svar_lep) {
-            VALUE ep0 = ifunc->svar_lep[0];
-            if (RB_TYPE_P(ep0, T_IMEMO) && imemo_type_p(ep0, imemo_env)) {
-                // `ep0 == imemo_env` means this ep is escaped to heap (in env object).
-                const rb_env_t *env = (const rb_env_t *)ep0;
-                ifunc->svar_lep = (VALUE *)env->ep;
-            }
-            else {
-                VM_ASSERT(FIXNUM_P(ep0));
-                if (ep0 & VM_ENV_FLAG_ESCAPED) {
-                    // ok. do nothing
-                }
-                else {
-                    ifunc->svar_lep = NULL;
-                }
-            }
+        const VALUE *lep = vm_ifunc_svar_lep(ifunc);
+        if (lep && !VM_ENV_ESCAPED_P(lep)) {
+            // The proc may outlive the frame on the stack.
+            ifunc->svar_lep = NULL;
         }
     }
 
@@ -2125,13 +2115,37 @@ rb_vm_invoke_proc_with_self(rb_execution_context_t *ec, rb_proc_t *proc, VALUE s
 
 /* special variable */
 
+/* Point an ifunc's svar_lep at a heap env, which the ifunc then keeps alive. */
+static void
+vm_ifunc_set_svar_env(struct vm_ifunc *ifunc, const VALUE *lep)
+{
+    VM_ASSERT(VM_ENV_ESCAPED_P(lep));
+    ifunc->svar_lep = (VALUE *)lep;
+    FL_SET_RAW((VALUE)ifunc, IFUNC_SVAR_ESCAPED);
+    RB_OBJ_WRITTEN((VALUE)ifunc, Qundef, VM_ENV_ENVVAL(lep));
+}
+
+/* The frame an ifunc took its svar_lep from may have moved to the heap since.
+ * vm_make_env_each leaves the env in the old ep[0], so follow it there. */
+static VALUE *
+vm_ifunc_svar_lep(struct vm_ifunc *ifunc)
+{
+    if (ifunc->svar_lep) {
+        VALUE ep0 = ifunc->svar_lep[VM_ENV_DATA_INDEX_FLAGS];
+        if (imemo_type_p(ep0, imemo_env)) {
+            vm_ifunc_set_svar_env(ifunc, ((const rb_env_t *)ep0)->ep);
+        }
+    }
+    return ifunc->svar_lep;
+}
+
 VALUE *
 rb_vm_svar_lep(const rb_execution_context_t *ec, const rb_control_frame_t *cfp)
 {
     while (!CFP_PC(cfp) || !CFP_ISEQ(cfp)) {
         if (VM_FRAME_TYPE(cfp) == VM_FRAME_MAGIC_IFUNC) {
             struct vm_ifunc *ifunc = (struct vm_ifunc *)CFP_ISEQ(cfp);
-            return ifunc->svar_lep;
+            return vm_ifunc_svar_lep(ifunc);
         }
         else {
             cfp = RUBY_VM_PREVIOUS_CONTROL_FRAME(cfp);

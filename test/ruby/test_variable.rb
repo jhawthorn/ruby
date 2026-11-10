@@ -411,6 +411,26 @@ class TestVariable < Test::Unit::TestCase
     assert_equal 'foo', $1
   end
 
+  def test_svar_with_ifunc_keeps_escaped_env_alive
+    # The enumerator's fiber writes $~ into the escaped env of the method that
+    # created it, after that method has returned.
+    assert_normal_exit(<<~'RUBY', timeout: 60)
+      def make_enum
+        proc {}
+        e = "hello world".gsub(/(.)/)
+        e.next
+        e
+      end
+      enums = 200.times.map { make_enum }
+      GC.start
+      3.times do
+        enums.each(&:next)
+        GC.start
+        GC.verify_compaction_references(expand_heap: true, toward: :empty) if GC.respond_to?(:compact)
+      end
+    RUBY
+  end
+
 
   def test_global_variable_0
     assert_in_out_err(["-e", "$0='t'*1000;print $0"], "", /\At+\z/, [])
