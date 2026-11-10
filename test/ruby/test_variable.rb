@@ -473,6 +473,50 @@ class TestVariable < Test::Unit::TestCase
     assert_equal "c", m.call_from_method(m.curried(/(c)/), "c")
   end
 
+  def test_svar_from_enumerator_next
+    # Whether or not the frame has already escaped to the heap, $~ set by
+    # external iteration lands in the frame that owns the block.
+    m = Module.new do
+      module_function
+
+      def fresh_frame
+        e = "hello".gsub(/(.)/)
+        e.next
+        $1
+      end
+
+      def escaped_frame
+        proc {}
+        e = "hello".gsub(/(.)/)
+        e.next
+        $1
+      end
+
+      def from_block
+        r = nil
+        [1].each do
+          e = "hello".gsub(/(.)/)
+          e.next
+          r = $1
+        end
+        [r, $1]
+      end
+
+      def lazy_select
+        e = %w[a1 b2].lazy.select { |l| l =~ /(\w)(\d)/ }
+        e.next
+        r = [$1, $2]
+        e.next
+        r + [$1, $2]
+      end
+    end
+
+    assert_equal "h", m.fresh_frame
+    assert_equal "h", m.escaped_frame
+    assert_equal ["h", "h"], m.from_block
+    assert_equal ["a", "1", "b", "2"], m.lazy_select
+  end
+
 
   def test_global_variable_0
     assert_in_out_err(["-e", "$0='t'*1000;print $0"], "", /\At+\z/, [])

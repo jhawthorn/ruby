@@ -2139,6 +2139,36 @@ vm_ifunc_svar_lep(struct vm_ifunc *ifunc)
     return ifunc->svar_lep;
 }
 
+/* Move the frame owning lep to the heap. Blocks of that frame may be running
+ * above it, so escape from the youngest of them, which moves the whole chain
+ * and keeps their links to the frame valid. Frames of other methods are left
+ * alone. */
+static void
+vm_svar_lep_escape(const rb_execution_context_t *ec, const VALUE *lep)
+{
+    const rb_control_frame_t *owner = rb_vm_search_cf_from_ep(ec, ec->cfp, lep);
+    if (!owner) return;
+
+    rb_control_frame_t *cfp = ec->cfp;
+    while (cfp < owner && !(VM_FRAME_RUBYFRAME_P(cfp) && VM_CF_LEP(cfp) == lep)) {
+        cfp = RUBY_VM_PREVIOUS_CONTROL_FRAME(cfp);
+    }
+    vm_make_env_object(ec, cfp);
+    VM_ASSERT(VM_ENV_ESCAPED_P(owner->ep));
+}
+
+/* Move the frame that special variables set by the running C function belong
+ * to onto the heap, so that an ifunc created now records the escaped frame,
+ * which it keeps alive and which survives it becoming a Proc. */
+void
+rb_vm_svar_frame_escape(const rb_execution_context_t *ec)
+{
+    const VALUE *lep = rb_vm_svar_lep(ec, ec->cfp);
+    if (lep && !VM_ENV_ESCAPED_P(lep)) {
+        vm_svar_lep_escape(ec, lep);
+    }
+}
+
 VALUE *
 rb_vm_svar_lep(const rb_execution_context_t *ec, const rb_control_frame_t *cfp)
 {

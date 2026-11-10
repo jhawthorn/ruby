@@ -788,6 +788,10 @@ next_init(VALUE obj, struct enumerator *e)
 {
     VALUE curr = rb_fiber_current();
     RB_OBJ_WRITE(obj, &e->dst, curr);
+    /* $~ set while iterating goes to the caller of #next, as it does with
+     * #each. The fiber outlives this call, so the caller's frame must be on
+     * the heap before the fiber's proc records it. */
+    rb_vm_svar_frame_escape(GET_EC());
     RB_OBJ_WRITE(obj, &e->fib, rb_fiber_new(next_i, obj));
     e->lookahead = Qundef;
 }
