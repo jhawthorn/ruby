@@ -2145,11 +2145,11 @@ rb_vm_svar_lep(const rb_execution_context_t *ec, const rb_control_frame_t *cfp)
     while (!CFP_PC(cfp) || !CFP_ISEQ(cfp)) {
         if (VM_FRAME_TYPE(cfp) == VM_FRAME_MAGIC_IFUNC) {
             struct vm_ifunc *ifunc = (struct vm_ifunc *)CFP_ISEQ(cfp);
-            return vm_ifunc_svar_lep(ifunc);
+            if (!FL_TEST_RAW((VALUE)ifunc, IFUNC_SVAR_PASSTHROUGH)) {
+                return vm_ifunc_svar_lep(ifunc);
+            }
         }
-        else {
-            cfp = RUBY_VM_PREVIOUS_CONTROL_FRAME(cfp);
-        }
+        cfp = RUBY_VM_PREVIOUS_CONTROL_FRAME(cfp);
 
         if (RUBY_VM_CONTROL_FRAME_STACK_OVERFLOW_P(ec, cfp)) {
             return NULL;

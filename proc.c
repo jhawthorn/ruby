@@ -1476,8 +1476,8 @@ sym_proc_new(VALUE klass, VALUE sym)
     return procval;
 }
 
-struct vm_ifunc *
-rb_vm_ifunc_new(rb_block_call_func_t func, const void *data, int min_argc, int max_argc)
+static struct vm_ifunc *
+ifunc_new(rb_block_call_func_t func, const void *data, int min_argc, int max_argc, bool svar_passthrough)
 {
     if (min_argc < UNLIMITED_ARGUMENTS ||
 #if SIZEOF_INT * 2 > SIZEOF_VALUE
@@ -1495,11 +1495,18 @@ rb_vm_ifunc_new(rb_block_call_func_t func, const void *data, int min_argc, int m
         rb_raise(rb_eRangeError, "maximum argument number out of range: %d",
                  max_argc);
     }
-    rb_execution_context_t *ec = GET_EC();
+    VALUE *svar_lep = NULL;
+    if (!svar_passthrough) {
+        rb_execution_context_t *ec = GET_EC();
+        svar_lep = rb_vm_svar_lep(ec, ec->cfp);
+    }
 
-    struct vm_ifunc *ifunc = IMEMO_NEW(struct vm_ifunc, imemo_ifunc, (VALUE)rb_vm_svar_lep(ec, ec->cfp));
+    struct vm_ifunc *ifunc = IMEMO_NEW(struct vm_ifunc, imemo_ifunc, (VALUE)svar_lep);
 
-    if (ifunc->svar_lep && VM_ENV_ESCAPED_P(ifunc->svar_lep)) {
+    if (svar_passthrough) {
+        FL_SET_RAW((VALUE)ifunc, IFUNC_SVAR_PASSTHROUGH);
+    }
+    else if (svar_lep && VM_ENV_ESCAPED_P(svar_lep)) {
         FL_SET_RAW((VALUE)ifunc, IFUNC_SVAR_ESCAPED);
     }
 
@@ -1513,10 +1520,19 @@ rb_vm_ifunc_new(rb_block_call_func_t func, const void *data, int min_argc, int m
     return ifunc;
 }
 
+struct vm_ifunc *
+rb_vm_ifunc_new(rb_block_call_func_t func, const void *data, int min_argc, int max_argc)
+{
+    return ifunc_new(func, data, min_argc, max_argc, false);
+}
+
+/* The lambda is not tied to the frame creating it, which it may outlive (the
+ * refined Symbol#to_proc lambdas are cached), so special variables accessed
+ * while it runs belong to its caller, as with a Symbol proc. */
 VALUE
 rb_func_lambda_new(rb_block_call_func_t func, VALUE val, int min_argc, int max_argc)
 {
-    struct vm_ifunc *ifunc = rb_vm_ifunc_new(func, (void *)val, min_argc, max_argc);
+    struct vm_ifunc *ifunc = ifunc_new(func, (void *)val, min_argc, max_argc, true);
     return cfunc_proc_new(rb_cProc, (VALUE)ifunc);
 }
 

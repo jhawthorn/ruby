@@ -96,6 +96,7 @@ struct vm_ifunc {
 };
 #define IFUNC_YIELD_OPTIMIZABLE IMEMO_FL_USER0
 #define IFUNC_SVAR_ESCAPED IMEMO_FL_USER1 /* svar_lep points into a heap env, which must be marked */
+#define IFUNC_SVAR_PASSTHROUGH IMEMO_FL_USER2 /* no svar frame: special variables belong to the caller */
 
 struct rb_imemo_tmpbuf_struct {
     VALUE flags;

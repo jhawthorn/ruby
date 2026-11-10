@@ -431,6 +431,26 @@ class TestVariable < Test::Unit::TestCase
     RUBY
   end
 
+  def test_svar_with_refined_symbol_proc
+    # With refinements active, &:sym is a lambda cached across calls. $~ set by
+    # the method it calls belongs to the caller, as for any Symbol proc, and
+    # not to whichever frame happened to create the lambda.
+    assert_separately([], <<~'RUBY')
+      module M; refine(Integer) { def unused = nil }; end
+      using M
+
+      def first = [/(a)/].inject("a", &:match) && $1
+      def second
+        x = :local
+        [/(b)/].inject("xbx", &:match)
+        [$1, x]
+      end
+
+      assert_equal "a", first
+      assert_equal ["b", :local], second
+    RUBY
+  end
+
 
   def test_global_variable_0
     assert_in_out_err(["-e", "$0='t'*1000;print $0"], "", /\At+\z/, [])
