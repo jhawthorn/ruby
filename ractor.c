@@ -1590,7 +1590,7 @@ rb_obj_set_shareable_no_assert(VALUE obj)
     }
 
     // pairs with the acquire in rb_class_field_shareable_p
-    rbimpl_atomic_value_store(&RBASIC(obj)->flags, RBASIC(obj)->flags | FL_SHAREABLE, RBIMPL_ATOMIC_RELEASE);
+    rb_obj_flags_update_atomic(obj, FL_SHAREABLE, 0);
     rb_gc_obj_became_shareable(obj);
 
     /* Ivars on a shareable object would be mutable shared state, so freeze them

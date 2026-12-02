@@ -149,6 +149,10 @@ rb_eql_inline(VALUE obj1, VALUE obj2)
 
 #define rb_eql rb_eql_inline
 
+/* Update obj's flags with an atomic read-modify-write.  For flags of objects other
+ * Ractors may be updating at the same time; a plain one can lose their update.
+ * The update is a release, so it also publishes the writes made before it
+ * (setting FL_SHAREABLE relies on that). */
 static inline void
 rb_obj_flags_update_atomic(VALUE obj, VALUE set, VALUE clear)
 {
@@ -159,9 +163,22 @@ rb_obj_flags_update_atomic(VALUE obj, VALUE set, VALUE clear)
         VALUE new_flags = (old & ~clear) | set;
         if (new_flags == old) return;
         VALUE prev = rbimpl_atomic_value_cas(flags, old, new_flags,
-                                             RBIMPL_ATOMIC_RELAXED, RBIMPL_ATOMIC_RELAXED);
+                                             RBIMPL_ATOMIC_RELEASE, RBIMPL_ATOMIC_RELAXED);
         if (prev == old) return;
         old = prev;
+    }
+}
+
+/* Likewise, but atomically only when obj can be shared: shareable, or frozen
+ * (which can be shared without being flagged shareable, literals for one). */
+static inline void
+rb_obj_flags_update_shared(VALUE obj, VALUE set, VALUE clear)
+{
+    if (RB_FL_TEST_RAW(obj, RUBY_FL_SHAREABLE | RUBY_FL_FREEZE)) {
+        rb_obj_flags_update_atomic(obj, set, clear);
+    }
+    else {
+        RBASIC(obj)->flags = (RBASIC(obj)->flags & ~clear) | set;
     }
 }
 
