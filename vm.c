@@ -238,6 +238,22 @@ rb_vm_frame_block_handler(const rb_control_frame_t *cfp)
     return VM_CF_BLOCK_HANDLER(cfp);
 }
 
+/* Is ep outside ec's VM stack (in an env, or on another fiber's stack)? */
+static int
+VM_EP_IN_HEAP_P(const rb_execution_context_t *ec, const VALUE *ep)
+{
+    const VALUE *start = ec->vm_stack;
+    const VALUE *end = (VALUE *)ec->cfp;
+    VM_ASSERT(start != NULL);
+
+    if (start <= ep && ep < end) {
+        return FALSE;
+    }
+    else {
+        return TRUE;
+    }
+}
+
 #if VM_CHECK_MODE > 0
 static int
 VM_CFP_IN_HEAP_P(const rb_execution_context_t *ec, const rb_control_frame_t *cfp)
@@ -247,21 +263,6 @@ VM_CFP_IN_HEAP_P(const rb_execution_context_t *ec, const rb_control_frame_t *cfp
     VM_ASSERT(start != NULL);
 
     if (start <= (VALUE *)cfp && (VALUE *)cfp < end) {
-        return FALSE;
-    }
-    else {
-        return TRUE;
-    }
-}
-
-static int
-VM_EP_IN_HEAP_P(const rb_execution_context_t *ec, const VALUE *ep)
-{
-    const VALUE *start = ec->vm_stack;
-    const VALUE *end = (VALUE *)ec->cfp;
-    VM_ASSERT(start != NULL);
-
-    if (start <= ep && ep < end) {
         return FALSE;
     }
     else {
@@ -1189,6 +1190,14 @@ vm_make_env_each(const rb_execution_context_t * const ec, rb_control_frame_t *co
             local_size += vm_ci_argc(ci);
         }
         local_size += VM_ENV_DATA_SIZE;
+    }
+
+    /* An escaped local frame must remain local to a transparent fiber even
+     * after it returns, or before its first special-variable access. */
+    if (ec->svar_parent && VM_ENV_LOCAL_P(ep) &&
+            !imemo_type_p(ep[VM_ENV_DATA_INDEX_ME_CREF], imemo_svar)) {
+        struct vm_svar *svar = svar_new(ep[VM_ENV_DATA_INDEX_ME_CREF], rb_ec_serial(ec));
+        VM_STACK_ENV_WRITE(ep, VM_ENV_DATA_INDEX_ME_CREF, (VALUE)svar);
     }
 
 #if USE_YJIT || USE_ZJIT
@@ -4219,6 +4228,7 @@ rb_execution_context_mark_ctx(const struct rb_gc_mark_ctx *ctx, const rb_executi
 
     rb_gc_mark_ctx(ctx, ec->errinfo);
     rb_gc_mark_ctx(ctx, ec->root_svar);
+    rb_gc_mark_ctx(ctx, ec->svar_table);
     if (ec->local_storage) {
         rb_id_table_foreach_values(ec->local_storage, mark_local_storage_i, (void *)ctx);
     }
@@ -4439,6 +4449,8 @@ rb_ec_close(rb_execution_context_t *ec)
 {
     // Fiber storage is not accessible from outside the running fiber, so it is safe to clear it here.
     ec->storage = Qnil;
+    ec->svar_table = Qnil;
+    ec->svar_parent = NULL;
 }
 
 static void
@@ -4485,6 +4497,7 @@ th_init(rb_thread_t *th, VALUE self, rb_vm_t *vm)
 
     th->ec->errinfo = Qnil;
     th->ec->root_svar = Qfalse;
+    th->ec->svar_table = Qnil;
     th->ec->local_storage_recursive_hash = Qnil;
     th->ec->local_storage_recursive_hash_for_trace = Qnil;
 

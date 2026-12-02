@@ -12,6 +12,7 @@
 #include <stddef.h>             /* for size_t */
 #include "id_table.h"
 #include "internal/array.h"     /* for rb_ary_hidden_new_fill */
+#include "internal/serial.h"    /* for rb_serial_t */
 #include "ruby/internal/stdbool.h"     /* for bool */
 #include "ruby/ruby.h"          /* for rb_block_call_func_t */
 
@@ -58,6 +59,7 @@ struct vm_svar {
     const VALUE lastline;
     const VALUE backref;
     const VALUE others;
+    rb_serial_t owner_ec_serial; /* Does not keep the owning fiber alive. */
 };
 
 /*! THROW_DATA */

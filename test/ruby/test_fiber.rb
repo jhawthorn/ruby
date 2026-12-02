@@ -180,6 +180,40 @@ class TestFiber < Test::Unit::TestCase
     assert_not_predicate(fib, :alive?)
   end
 
+  def test_transparent_special_variables
+    /(outer)/ =~ 'outer'
+    fiber = Fiber.new(transparent: true) do
+      inner = $1
+      /(fiber)/ =~ 'fiber'
+      inner
+    end
+    assert_equal('outer', fiber.resume)
+    assert_equal('fiber', $1)
+
+    assert_nil(Fiber.new { $1 }.resume)
+  end
+
+  def test_transparent_transfer_away_and_back
+    /(outer)/ =~ 'outer'
+    transparent = Fiber.new(transparent: true) do
+      Fiber.new { transparent.transfer }.transfer
+      /(fiber)/ =~ 'fiber' if $1 == 'outer'
+    end
+    transparent.resume
+    assert_equal('fiber', $1)
+  end
+
+  def test_transparent_started_by_transfer
+    /(outer)/ =~ 'outer'
+    main = Fiber.current
+    transparent = Fiber.new(transparent: true) do
+      /(transfer)/ =~ 'transfer'
+      main.transfer($1)
+    end
+    assert_equal('transfer', transparent.transfer)
+    assert_equal('outer', $1)
+  end
+
   def test_transfer
     ary = []
     f2 = nil

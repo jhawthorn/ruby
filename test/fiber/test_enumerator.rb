@@ -43,6 +43,31 @@ class TestFiberEnumerator < Test::Unit::TestCase
     assert_predicate(o, :closed?)
   end
 
+  def test_next_blocking_in_scheduler
+    result = nil
+
+    thread = Thread.new do
+      scheduler = Scheduler.new
+      Fiber.set_scheduler scheduler
+
+      Fiber.schedule do
+        e = Enumerator.new do |yielder|
+          %w[first second].each do |value|
+            sleep 0.001
+            /(.+)/ =~ value
+            yielder << value
+          end
+        end
+
+        result = [e.next, $1, e.next, $1]
+      end
+    end
+
+    thread.join
+
+    assert_equal(%w[first first second second], result)
+  end
+
   def enumerator_fiber_is_nonblocking
     enumerator = Enumerator.new do |yielder|
       yielder << Fiber.current.blocking?
