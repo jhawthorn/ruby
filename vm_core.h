@@ -1233,6 +1233,9 @@ typedef struct rb_thread_struct {
     VALUE locking_mutex;
     struct rb_mutex_struct *keeping_mutexes;
     struct ccan_list_head interrupt_exec_tasks;
+    /* Guards interrupt_exec_tasks.  A leaf lock: GC marking takes it with
+     * scheduler locks held, so nothing is locked while it is held. */
+    rb_nativethread_lock_t interrupt_exec_lock;
 
     struct rb_waiting_list *join_list;
 

@@ -4287,6 +4287,7 @@ rb_thread_free_body(void *ptr)
     // destroyed here rather than during teardown: nothing can interrupt a
     // thread that is unreachable and off its Ractor's living set
     rb_native_mutex_destroy(&th->interrupt_lock);
+    rb_native_mutex_destroy(&th->interrupt_exec_lock);
 
     if (th->locking_mutex != Qfalse) {
         rb_bug("thread_free: locking_mutex must be NULL (%p:%p)", (void *)th, (void *)th->locking_mutex);
@@ -4411,6 +4412,7 @@ th_init(rb_thread_t *th, VALUE self, rb_vm_t *vm)
     // -- including allocated-but-never-started ones -- owns a valid mutex:
     // thread_free destroys it unconditionally
     rb_native_mutex_initialize(&th->interrupt_lock);
+    rb_native_mutex_initialize(&th->interrupt_exec_lock);
 
     rb_threadptr_root_fiber_setup(th);
 
