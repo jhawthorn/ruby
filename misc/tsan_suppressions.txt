@@ -21,12 +21,6 @@
 #   * halt_on_error=1
 #   * strip_path_prefix=$(pwd)/
 
-# sub_nounderflow includes non-atomic read, possibly other issue
-race_top:objspace_malloc_increase_body
-
-# Races against timer thread setting th->sched.waiting_reason.flags
-race_top:thread_sched_wait_events
-
 # TSan reports a lock-order-inversion between thread_sched_lock_ and this lock.
 # It's unclear if that can cause a deadlock since the lock is on self
 deadlock:ractor_lock_self
@@ -36,30 +30,40 @@ deadlock:ractor_lock_self
 deadlock:rb_ractor_sched_barrier_start
 
 # The flags of objects other Ractors can reach are updated with atomic
-# read-modify-writes (GC aging, STR_SHARED_ROOT, FL_SHAREABLE and method
-# entry flags), but read with plain loads all over (RB_FL_TEST_RAW...),
+# read-modify-writes (GC aging, STR_SHARED_ROOT, FL_SHAREABLE, method entry
+# and call cache flags), but read with plain loads all over (RB_FL_TEST_RAW...),
 # which TSan reports.  Those reads are fine.  But these would also hide a plain
 # write of such flags racing them, which could lose the atomic update: look at
 # the kinds of the two accesses before dismissing a report matching them.
 race:gc_obj_flags_update
 race:rb_obj_flags_update_atomic
 race:METHOD_ENTRY_FLAG_SET_ATOMIC
-
-# Inline caches and call cache updates
-# Multiple threads can race when updating shared call caches and constant caches.
-race_top:vm_cc_class_check
-
-# Sets objspace->flags.dont_incremental while writebarrier may be running
-race_top:objspace_each_exec
-
-# GC enable/disable flag modifications race with object allocation flag reads
-race_top:rb_gc_impl_gc_disable
-race_top:rb_gc_impl_gc_enable
+race:vm_cc_flag_set
 
 # BUG: Inheriting a dead Ractor's objspace (objspace_absorb) rewrites
 # page->objspace of its pages while other Ractors look up the owner of objects
 # on them.
 race_top:gc_foreign_object_p
+
+# BUG: A Ractor's thread that has died still frees its own memory
+# (rb_ractor_postmortem_free) into the Ractor's objspace, reading the GC flags
+# that other threads now write while they collect or take over that objspace.
+race_top:malloc_increase_commit
+
+# BUG: ruby_xmalloc is allowed without the GVL, and checks the objspace's
+# during_gc flag, which objspace_absorb writes while merging a dead Ractor's
+# objspace into this one.
+race_top:malloc_during_gc_p
+
+# BUG: A Ractor reads the klass and cme of a call cache that another Ractor's
+# allocation of it is not ordered before. Only seen under M:N; the path the
+# call cache takes to the reader is not known yet.
+race_top:vm_cc_class_check
+race_top:vm_cc_cme
+
+# BUG: rb_thread_setname reads another thread's nt->thread_id, which the native
+# thread only stores when it starts (native_thread_setup_on_thread).
+race_top:rb_thread_setname
 
 # BUG: ARGF's line numbers ($.) are process-global and set by every Ractor
 # reading lines.
@@ -86,6 +90,10 @@ race_top:cont_save_thread
 # is only called with th->unblock.func NULL, so no ubf_waiting for th can be
 # running then.
 deadlock:ubf_set
+
+# A getaddrinfo thread is joined by the next one, or by fork; the last one is
+# left unjoined (see rb_thread_register_exiting).
+thread:raddrinfo_thread_create
 
 # Test extensions
 race_top:find_last_event
