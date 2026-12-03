@@ -5338,7 +5338,7 @@ rb_thread_atfork_internal(rb_thread_t *th, void (*atfork)(rb_thread_t *, const r
     vm->ractor.main_ractor = r;
     vm->ractor.main_thread = th;
     r->threads.main = th;
-    r->status_ = ractor_created;
+    rb_ractor_status_store(r, ractor_created);
 
     thread_sched_atfork(TH_SCHED(th));
     ubf_list_atfork();
