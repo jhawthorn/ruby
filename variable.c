@@ -1643,7 +1643,10 @@ rb_ivar_lookup(VALUE obj, ID id, VALUE undef)
         if (!rb_shape_get_iv_index(shape_id, id, &index)) {
             return undef;
         }
-        val = rb_imemo_fields_ptr(fields_obj)[index];
+        VALUE *fields = rb_imemo_fields_ptr(fields_obj);
+        // Acquire: a class's owner updates its fields in place while other
+        // Ractors read them (RB_OBJ_ATOMIC_WRITE in class_fields_ivar_set).
+        val = is_class ? rbimpl_atomic_value_load(&fields[index], RBIMPL_ATOMIC_ACQUIRE) : fields[index];
     }
 
     if (is_class && val != undef && rb_is_instance_id(id)) {
