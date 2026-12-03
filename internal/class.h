@@ -13,6 +13,7 @@
 #include "internal/box.h"
 #include "internal/serial.h"    /* for rb_serial_t */
 #include "ractor_core.h"        /* for rb_ractor_main_p */
+#include "ruby_atomic.h"        /* for ATOMIC_U8_LOAD_RELAXED */
 #include "internal/static_assert.h"
 #include "internal/variable.h"  /* for rb_class_ivar_set */
 #include "ruby/internal/stdbool.h"     /* for bool */
@@ -229,8 +230,10 @@ static inline void RCLASSEXT_SET_INCLUDER(rb_classext_t *ext, VALUE klass, VALUE
 #define RCLASS_MODULE_REFINEMENT_ICLASSES(c) (RCLASS_EXT_PRIME(c)->as.iclass.refinement_iclasses)
 
 // max IV count and variation count are just hints, so they don't need to be per-box
-#define RCLASS_MAX_IV_COUNT(ext) (RCLASS_EXT_PRIME(ext)->max_iv_count)
-#define RCLASS_VARIATION_COUNT(ext) (RCLASS_EXT_PRIME(ext)->variation_count)
+/* Both are updated by shape_get_next in whichever Ractor adds an ivar, while
+ * others read them. */
+#define RCLASS_MAX_IV_COUNT(ext) ATOMIC_U8_LOAD_RELAXED(RCLASS_EXT_PRIME(ext)->max_iv_count)
+#define RCLASS_VARIATION_COUNT(ext) ATOMIC_U8_LOAD_RELAXED(RCLASS_EXT_PRIME(ext)->variation_count)
 
 // Writable classext entries (instead of RCLASS_SET_*) because member data will be operated directly
 #define RCLASS_WRITABLE_M_TBL(c) (RCLASS_EXT_WRITABLE(c)->m_tbl)
@@ -791,7 +794,7 @@ RCLASS_SET_MAX_IV_COUNT(VALUE klass, attr_index_t count)
     RUBY_ASSERT(klass != rb_cObject);
     RUBY_ASSERT(klass != rb_cBasicObject);
 
-    RCLASS_MAX_IV_COUNT(klass) = count;
+    ATOMIC_U8_SET_RELAXED(RCLASS_EXT_PRIME(klass)->max_iv_count, count);
 }
 
 static inline void

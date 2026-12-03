@@ -791,13 +791,17 @@ shape_get_next(rb_shape_t *shape, enum shape_type shape_type, VALUE klass, rb_id
         return NULL;
     }
 
-    // Check if we should update max_iv_count on the object's class
+    // Check if we should update max_iv_count on the object's class.  Another
+    // Ractor can store a smaller count at the same time: it is only the
+    // capacity new instances start with.
     if (new_shape->next_field_index > RCLASS_MAX_IV_COUNT(klass) && !RCLASS_EXPECT_NO_IVAR(klass)) {
         RCLASS_SET_MAX_IV_COUNT(klass, new_shape->next_field_index);
     }
 
     if (variation_created) {
-        RCLASS_VARIATION_COUNT(klass)++;
+        // Racing another Ractor's increment can lose one, which only lets the
+        // class make one more variation before it reaches the limit.
+        ATOMIC_U8_SET_RELAXED(RCLASS_EXT_PRIME(klass)->variation_count, RCLASS_VARIATION_COUNT(klass) + 1);
 
         if (emit_warnings && rb_warning_category_enabled_p(RB_WARN_CATEGORY_PERFORMANCE)) {
             if (RCLASS_VARIATION_COUNT(klass) >= SHAPE_MAX_VARIATIONS) {

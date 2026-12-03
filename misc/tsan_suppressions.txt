@@ -51,12 +51,6 @@ race:METHOD_ENTRY_FLAG_SET_ATOMIC
 # Multiple threads can race when updating shared call caches and constant caches.
 race_top:vm_cc_class_check
 
-# Race in shape_get_next where multiple threads simultaneously access and modify
-# RCLASS_MAX_IV_COUNT and RCLASS_VARIATION_COUNT fields in class objects.
-# One thread reads the field while another thread calls RCLASS_SET_MAX_IV_COUNT.
-# This happens during instance variable shape transitions in multi-threaded code.
-race_top:shape_get_next
-
 # Sets objspace->flags.dont_incremental while writebarrier may be running
 race_top:objspace_each_exec
 
