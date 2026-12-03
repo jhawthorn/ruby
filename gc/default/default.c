@@ -9059,8 +9059,10 @@ gc_need_global_p(rb_objspace_t *objspace)
      * is live data, so retrigger only once TRIGGER more pages accumulate on top of it.
      * Otherwise one live-heavy unjoined zombie turns every GC stop-the-world forever. */
     {
-        size_t zp = global_objspace->zombie_total_pages;
-        size_t base = global_objspace->zombie_pages_survivors < zp ? global_objspace->zombie_pages_survivors : zp;
+        /* Written under the VM lock, by Ractors that die while this one runs */
+        size_t zp = RUBY_ATOMIC_SIZE_LOAD(global_objspace->zombie_total_pages);
+        size_t survivors = RUBY_ATOMIC_SIZE_LOAD(global_objspace->zombie_pages_survivors);
+        size_t base = survivors < zp ? survivors : zp;
         if (zp - base >= ZOMBIE_PAGES_TRIGGER) return true;
     }
     return false;
@@ -9768,7 +9770,7 @@ rb_gc_impl_objspace_zombify(void *objspace_ptr)
     rb_objspace_t *objspace = objspace_ptr;
     GC_ASSERT(objspace->zombie_pages == 0);
     objspace->zombie_pages = objspace_zombie_pages(objspace);
-    global_objspace->zombie_total_pages += objspace->zombie_pages;
+    RUBY_ATOMIC_SIZE_ADD(global_objspace->zombie_total_pages, objspace->zombie_pages);
 }
 
 /* Re-measure every zombie this cycle covered, by difference, so a zombie parked after
@@ -9780,11 +9782,11 @@ gc_global_refresh_zombie_pages(void)
         rb_objspace_t *objspace = global_objspace->global_gc.objspaces[i];
         if (objspace->zombie_pages == 0) continue;
         size_t pages = objspace_zombie_pages(objspace);
-        global_objspace->zombie_total_pages -= objspace->zombie_pages;
-        global_objspace->zombie_total_pages += pages;
+        RUBY_ATOMIC_SIZE_SUB(global_objspace->zombie_total_pages, objspace->zombie_pages);
+        RUBY_ATOMIC_SIZE_ADD(global_objspace->zombie_total_pages, pages);
         objspace->zombie_pages = pages;
     }
-    global_objspace->zombie_pages_survivors = global_objspace->zombie_total_pages;
+    rbimpl_atomic_size_store(&global_objspace->zombie_pages_survivors, RUBY_ATOMIC_SIZE_LOAD(global_objspace->zombie_total_pages), RBIMPL_ATOMIC_SEQ_CST);
 }
 
 static void
@@ -9818,7 +9820,7 @@ gc_global_snapshot_objspaces(void)
     }
     GC_ASSERT(total == global_objspace->page_index.n_pages);
     /* Every zombie is enumerated, so the snapshot sees all of zombie_total_pages. */
-    GC_ASSERT(zombie_total == global_objspace->zombie_total_pages);
+    GC_ASSERT(zombie_total == RUBY_ATOMIC_SIZE_LOAD(global_objspace->zombie_total_pages));
 #endif
 }
 
@@ -10267,7 +10269,7 @@ objspace_absorb(rb_objspace_t *dst, rb_objspace_t *src)
      * through zombify and its pages are part of the total. */
     GC_ASSERT(src->zombie_pages != 0);
     GC_ASSERT(global_objspace->zombie_total_pages >= src->zombie_pages);
-    global_objspace->zombie_total_pages -= src->zombie_pages;
+    RUBY_ATOMIC_SIZE_SUB(global_objspace->zombie_total_pages, src->zombie_pages);
     src->zombie_pages = 0;
 
     /* Settle dst first: adding pages under a walking lazy-sweep cursor, or into a
