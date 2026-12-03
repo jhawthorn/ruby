@@ -183,16 +183,16 @@ ractor_status_str(enum ractor_status status)
 static void
 ractor_status_set(rb_ractor_t *r, enum ractor_status status)
 {
-    RUBY_DEBUG_LOG("r:%"PRI_SERIALT_PREFIX"u [%s]->[%s]", r->pub.id, ractor_status_str(r->status_), ractor_status_str(status));
+    RUBY_DEBUG_LOG("r:%"PRI_SERIALT_PREFIX"u [%s]->[%s]", r->pub.id, ractor_status_str(rb_ractor_status(r)), ractor_status_str(status));
 
     // check 1
-    if (r->status_ != ractor_created) {
+    if (rb_ractor_status(r) != ractor_created) {
         VM_ASSERT(r == GET_RACTOR()); // only self-modification is allowed.
         ASSERT_vm_locking();
     }
 
     // check2: transition check. assume it will be vanished on non-debug build.
-    switch (r->status_) {
+    switch (rb_ractor_status(r)) {
       case ractor_created:
         VM_ASSERT(status == ractor_blocking);
         break;
@@ -208,7 +208,7 @@ ractor_status_set(rb_ractor_t *r, enum ractor_status status)
         break;
     }
 
-    r->status_ = status;
+    rb_ractor_status_store(r, status);
 }
 
 static bool
@@ -845,7 +845,7 @@ rb_ractor_atfork(rb_vm_t *vm, rb_thread_t *th)
     shareable_p_requests_atfork(th->ractor);
     ractor_reply_port_atfork(th->ractor);
     ruby_single_main_ractor = th->ractor;
-    th->ractor->status_ = ractor_created;
+    rb_ractor_status_store(th->ractor, ractor_created);
 
     ractor_sync_atfork(th->ractor);
     rb_ractor_living_threads_init(th->ractor);
@@ -860,7 +860,7 @@ rb_ractor_terminate_atfork(rb_vm_t *vm, rb_ractor_t *r)
 {
     rb_gc_ractor_cache_free(r->newobj_cache);
     r->newobj_cache = NULL;
-    r->status_ = ractor_terminated;
+    rb_ractor_status_store(r, ractor_terminated);
     // a termination epilogue in the parent did not survive the fork
     r->threads.dying_th = NULL;
     if (!rb_gc_multi_objspace_p()) {
@@ -1148,7 +1148,7 @@ rb_ractor_cancel_creation(rb_ractor_t *r, rb_thread_t *th)
         /* Give back the blocking count vm_insert_ractor took at insert time.  A child
          * that never ran has no chance to decrement it, and without this the
          * blocking_cnt <= cnt invariant breaks on the next insert. */
-        VM_ASSERT(r->status_ == ractor_blocking);
+        VM_ASSERT(rb_ractor_status_p(r, ractor_blocking));
         VM_ASSERT(vm->ractor.blocking_cnt > 0);
         vm->ractor.blocking_cnt--;
 
@@ -1160,7 +1160,7 @@ rb_ractor_cancel_creation(rb_ractor_t *r, rb_thread_t *th)
             r->objspace = NULL;
         }
         ractor_shareable_p_cancel(r);
-        r->status_ = ractor_terminated;
+        rb_ractor_status_store(r, ractor_terminated);
     }
     RB_VM_UNLOCK();
 }
@@ -1485,7 +1485,7 @@ rb_ractor_dump(void)
 
     ccan_list_for_each(&vm->ractor.set, r, vmlr_node) {
         if (r != vm->ractor.main_ractor) {
-            fprintf(stderr, "r:%"PRI_SERIALT_PREFIX"u (%s)\n", r->pub.id, ractor_status_str(r->status_));
+            fprintf(stderr, "r:%"PRI_SERIALT_PREFIX"u (%s)\n", r->pub.id, ractor_status_str(rb_ractor_status(r)));
         }
     }
 }

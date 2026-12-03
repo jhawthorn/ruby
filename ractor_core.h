@@ -151,7 +151,9 @@ struct rb_ractor_struct {
     VALUE name;
     VALUE loc;
 
-    enum ractor_status status_;
+    /* enum ractor_status.  Read by other Ractors without a lock (Ractor#value
+     * waits for ractor_terminated, then takes over what the Ractor left). */
+    rb_atomic_t status_;
 
     struct ccan_list_node vmlr_node;
     bool in_terminated_set;  /* vmlr_node is on vm->ractor.terminated_set */
@@ -298,10 +300,23 @@ rb_ractor_main_p(void)
     }
 }
 
+static inline enum ractor_status
+rb_ractor_status(rb_ractor_t *r)
+{
+    // Acquire: pairs with the release in ractor_status_set and so on
+    return (enum ractor_status)rbimpl_atomic_load(&r->status_, RBIMPL_ATOMIC_ACQUIRE);
+}
+
+static inline void
+rb_ractor_status_store(rb_ractor_t *r, enum ractor_status status)
+{
+    rbimpl_atomic_store(&r->status_, (rb_atomic_t)status, RBIMPL_ATOMIC_RELEASE);
+}
+
 static inline bool
 rb_ractor_status_p(rb_ractor_t *r, enum ractor_status status)
 {
-    return r->status_ == status;
+    return rb_ractor_status(r) == status;
 }
 
 static inline void
