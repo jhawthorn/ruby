@@ -38,6 +38,7 @@
 #include "ruby/internal/dllexport.h"
 #include "ruby/internal/has/builtin.h"
 #include "ruby/internal/value.h"
+#include "ruby/atomic.h"
 
 #define RB_ID2SYM      rb_id2sym           /**< @alias{rb_id2sym} */
 #define RB_SYM2ID      rb_sym2id           /**< @alias{rb_sym2id} */
@@ -298,11 +299,15 @@ RBIMPL_ATTR_NONNULL(())
 static inline ID
 rbimpl_intern_const(ID *ptr, const char *str)
 {
-    while (! *ptr) {
-        *ptr = rb_intern_const(str);
+    /* Ractors can fill the cache at the same time, all with the same ID. */
+    ID id = RBIMPL_CAST((ID)rbimpl_atomic_value_load(RBIMPL_CAST((volatile VALUE *)ptr), RBIMPL_ATOMIC_RELAXED));
+
+    if (! id) {
+        id = rb_intern_const(str);
+        rbimpl_atomic_value_store(RBIMPL_CAST((volatile VALUE *)ptr), RBIMPL_CAST((VALUE)id), RBIMPL_ATOMIC_RELAXED);
     }
 
-    return *ptr;
+    return id;
 }
 
 /**

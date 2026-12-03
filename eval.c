@@ -703,11 +703,10 @@ rb_interrupt(void)
 static int
 extract_raise_options(int argc, VALUE *argv, VALUE *cause)
 {
-    // Keyword arguments:
-    static ID keywords[1] = {0};
-    if (!keywords[0]) {
-        CONST_ID(keywords[0], "cause");
-    }
+    // Keyword arguments.  CONST_ID caches the ID safely for all Ractors; a
+    // static array filled in here would not be.
+    ID keywords[1];
+    CONST_ID(keywords[0], "cause");
 
     if (argc > 0) {
         VALUE options;

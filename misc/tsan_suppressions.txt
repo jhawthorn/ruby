@@ -52,9 +52,6 @@ race_top:vm_cc_class_check
 # Sets objspace->flags.dont_incremental while writebarrier may be running
 race_top:objspace_each_exec
 
-# Non-atomic lazy initialized static variable
-race_top:rbimpl_intern_const
-
 # GC enable/disable flag modifications race with object allocation flag reads
 race_top:rb_gc_impl_gc_disable
 race_top:rb_gc_impl_gc_enable
