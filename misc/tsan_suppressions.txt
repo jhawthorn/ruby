@@ -64,9 +64,6 @@ race_top:gccct_method_search
 # Sets objspace->flags.dont_incremental while writebarrier may be running
 race_top:objspace_each_exec
 
-# Setting def->aliased bitfield non-atomically
-race_top:method_definition_addref
-
 # GC enable/disable flag modifications race with object allocation flag reads
 race_top:rb_gc_impl_gc_disable
 race_top:rb_gc_impl_gc_enable
