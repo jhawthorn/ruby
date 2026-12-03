@@ -381,6 +381,7 @@ ruby_thread_set_native(rb_thread_t *th)
 {
     if (th) {
         ccan_list_node_init(&th->sched.node.ubf);
+        RUBY_ATOMIC_SET(th->sched.node.ubf_listed, 0);
     }
 
     if (th && th->ec) {

@@ -90,6 +90,10 @@ struct rb_fd_waiters {
 struct rb_thread_sched_item {
     struct {
         struct ccan_list_node ubf;
+        // Whether ubf is on ubf_list_head.  Changed under ubf_list_lock, and
+        // read by th without it: other threads' list operations write to the
+        // ubf node's links, so th cannot read those to tell.
+        rb_atomic_t ubf_listed;
 
         // connected to ractor->threads.sched.reqdyq
         // locked by ractor->threads.sched.lock
