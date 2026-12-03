@@ -33,6 +33,31 @@
 
 #define ATOMIC_LOAD_RELAXED(var) rbimpl_atomic_load(&(var), RBIMPL_ATOMIC_RELAXED)
 
+/* Relaxed loads and stores of a byte, for small counters other Ractors read
+ * without a lock.  Without the GCC builtins a plain byte access is used; no
+ * platform Ruby supports tears one. */
+static inline uint8_t
+rbimpl_atomic_u8_load_relaxed(const volatile uint8_t *value)
+{
+#if defined(HAVE_GCC_ATOMIC_BUILTINS)
+    return __atomic_load_n(value, __ATOMIC_RELAXED);
+#else
+    return *value;
+#endif
+}
+#define ATOMIC_U8_LOAD_RELAXED(var) rbimpl_atomic_u8_load_relaxed(&(var))
+
+static inline void
+rbimpl_atomic_u8_set_relaxed(volatile uint8_t *address, uint8_t value)
+{
+#if defined(HAVE_GCC_ATOMIC_BUILTINS)
+    __atomic_store_n(address, value, __ATOMIC_RELAXED);
+#else
+    *address = value;
+#endif
+}
+#define ATOMIC_U8_SET_RELAXED(var, val) rbimpl_atomic_u8_set_relaxed(&(var), (val))
+
 typedef RBIMPL_ALIGNAS(8) uint64_t rbimpl_atomic_uint64_t;
 
 static inline uint64_t
