@@ -394,10 +394,12 @@ ruby_thread_set_native(rb_thread_t *th)
 #endif
     }
 
-    // setup TLS
-
+    // setup TLS.  Not th's Ractor's running_ec, which names the thread that
+    // has the Ractor's GVL: th may not have it yet (a new dedicated thread in
+    // nt_start), and the thread that does would stop getting the interrupts
+    // other Ractors send.  th publishes it when it gets its turn.
     if (th && th->ec) {
-        rb_ractor_set_current_ec(th->ractor, th->ec);
+        rb_current_ec_tls_set(th->ec);
     }
 #ifdef RB_THREAD_LOCAL_SPECIFIER
     ruby_native_thread = th;

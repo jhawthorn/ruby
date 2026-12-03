@@ -331,19 +331,14 @@ rb_ractor_sleeper_thread_num(rb_ractor_t *r)
 static inline void
 rb_ractor_thread_switch(rb_ractor_t *cr, rb_thread_t *th, bool always_reset)
 {
+    rb_execution_context_t *prev_ec = RUBY_ATOMIC_PTR_LOAD(cr->threads.running_ec);
+
     RUBY_DEBUG_LOG("th:%d->%u%s",
-                   cr->threads.running_ec ? (int)rb_th_serial(cr->threads.running_ec->thread_ptr) : -1,
-                   rb_th_serial(th), cr->threads.running_ec == th->ec ? " (same)" : "");
+                   prev_ec ? (int)rb_th_serial(prev_ec->thread_ptr) : -1,
+                   rb_th_serial(th), prev_ec == th->ec ? " (same)" : "");
 
-    if (cr->threads.running_ec != th->ec || always_reset) {
+    if (prev_ec != th->ec || always_reset) {
         th->running_time_us = 0;
-    }
-
-    if (cr->threads.running_ec != th->ec) {
-        if (0) {
-            ruby_debug_printf("rb_ractor_thread_switch ec:%p->%p\n",
-                              (void *)cr->threads.running_ec, (void *)th->ec);
-        }
     }
     // seq_cst even if rb_ractor_set_current_ec stored it already, then read the bits:
     // a trigger either sees th->ec or its bit is seen here
@@ -362,16 +357,23 @@ rb_ractor_thread_switch(rb_ractor_t *cr, rb_thread_t *th, bool always_reset)
 void rb_current_ec_set(rb_execution_context_t *ec);
 #endif
 
+/* Set only this native thread's current ec, not its Ractor's running_ec. */
 static inline void
-rb_ractor_set_current_ec_(rb_ractor_t *cr, rb_execution_context_t *ec, const char *file, int line)
+rb_current_ec_tls_set(rb_execution_context_t *ec)
 {
 #ifdef RB_THREAD_LOCAL_SPECIFIER
     rb_current_ec_set(ec);
 #else
     native_tls_set(ruby_current_ec_key, ec);
 #endif
-    RUBY_DEBUG_LOG2(file, line, "ec:%p->%p", (void *)cr->threads.running_ec, (void *)ec);
-    VM_ASSERT(ec == NULL || cr->threads.running_ec != ec);
+}
+
+static inline void
+rb_ractor_set_current_ec_(rb_ractor_t *cr, rb_execution_context_t *ec, const char *file, int line)
+{
+    rb_current_ec_tls_set(ec);
+    RUBY_DEBUG_LOG2(file, line, "ec:%p->%p", RUBY_ATOMIC_PTR_LOAD(cr->threads.running_ec), (void *)ec);
+    VM_ASSERT(ec == NULL || RUBY_ATOMIC_PTR_LOAD(cr->threads.running_ec) != ec);
     RUBY_ATOMIC_PTR_SET(cr->threads.running_ec, ec); // read by other Ractors' triggers
 }
 

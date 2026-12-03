@@ -1180,7 +1180,7 @@ rb_ractor_living_threads_remove(rb_ractor_t *cr, rb_thread_t *th)
             ccan_list_del(&th->lt_node);
             cr->threads.cnt--;
             // th->ec goes with the Thread; readers of running_ec from other Ractors hold this lock
-            if (cr->threads.running_ec == th->ec) RUBY_ATOMIC_PTR_SET(cr->threads.running_ec, NULL);
+            if (RUBY_ATOMIC_PTR_LOAD(cr->threads.running_ec) == th->ec) RUBY_ATOMIC_PTR_SET(cr->threads.running_ec, NULL);
         }
         RACTOR_UNLOCK(cr);
     }
@@ -1219,7 +1219,7 @@ rb_ractor_vm_barrier_interrupt_running_thread(rb_ractor_t *r)
     RACTOR_LOCK(r);
     {
         if (ractor_status_p(r, ractor_running)) {
-            rb_execution_context_t *ec = r->threads.running_ec;
+            rb_execution_context_t *ec = RUBY_ATOMIC_PTR_LOAD(r->threads.running_ec);
             if (ec) {
                 RUBY_VM_SET_VM_BARRIER_INTERRUPT(ec);
             }
@@ -1292,7 +1292,7 @@ rb_ractor_terminate_all(void)
 
             // wait for 1sec
             rb_vm_ractor_blocking_cnt_inc(vm, cr, __FILE__, __LINE__);
-            rb_del_running_thread(rb_ec_thread_ptr(cr->threads.running_ec));
+            rb_del_running_thread(rb_ec_thread_ptr(RUBY_ATOMIC_PTR_LOAD(cr->threads.running_ec)));
             rb_ractor_sched_wait_terminate(vm, &vm->ractor.sync.terminate_cond, 1000 /* ms */);
             while (vm->ractor.sched.barrier_is_waiting) {
                 // A barrier is waiting. Threads relinquish the VM lock before joining the barrier and
@@ -1303,7 +1303,7 @@ rb_ractor_terminate_all(void)
                 unsigned int lev;
                 RB_VM_LOCK_ENTER_LEV_NB(&lev);
             }
-            rb_add_running_thread(rb_ec_thread_ptr(cr->threads.running_ec));
+            rb_add_running_thread(rb_ec_thread_ptr(RUBY_ATOMIC_PTR_LOAD(cr->threads.running_ec)));
             rb_vm_ractor_blocking_cnt_dec(vm, cr, __FILE__, __LINE__);
 
             ractor_terminal_interrupt_all(vm);
@@ -1333,7 +1333,7 @@ rb_vm_main_ractor_ec(rb_vm_t *vm)
      *  to run just entered a long-running sleep?), but seems like the best balance of
      *  robustness and complexity.
      */
-    rb_execution_context_t *running_ec = vm->ractor.main_ractor->threads.running_ec;
+    rb_execution_context_t *running_ec = RUBY_ATOMIC_PTR_LOAD(vm->ractor.main_ractor->threads.running_ec);
     if (running_ec) { return running_ec; }
     return vm->ractor.main_thread->ec;
 }

@@ -80,12 +80,6 @@ race_top:rb_gc_impl_gc_enable
 # on them.
 race_top:gc_foreign_object_p
 
-# BUG: A new native thread sets its Ractor's running_ec to its own ec in
-# ruby_thread_set_native (from nt_start) before it has the GVL, so while the
-# thread holding the GVL reads it in rb_ractor_thread_switch, running_ec can
-# name a thread that is not running.
-race_top:rb_ractor_thread_switch
-
 # BUG: ARGF's line numbers ($.) are process-global and set by every Ractor
 # reading lines.
 race_top:rb_io_getline_1

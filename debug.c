@@ -632,7 +632,7 @@ ruby_debug_log(const char *file, int line, const char *func_name, const char *fm
 
         // thread information
         if (th && r && len < MAX_DEBUG_LOG_MESSAGE_LEN) {
-            rb_execution_context_t *rec = th->ractor ? th->ractor->threads.running_ec : NULL;
+            rb_execution_context_t *rec = th->ractor ? RUBY_ATOMIC_PTR_LOAD(th->ractor->threads.running_ec) : NULL;
             const rb_thread_t *rth = rec ? rec->thread_ptr : NULL;
             const rb_thread_t *sth = th->ractor ? th->ractor->threads.sched.running : NULL;
 
