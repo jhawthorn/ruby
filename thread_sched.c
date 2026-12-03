@@ -2416,9 +2416,10 @@ register_ubf_list(rb_thread_t *th)
     rb_native_mutex_lock(&ubf_list_lock);
     {
         // check not connected yet
-        if (ccan_list_empty((struct ccan_list_head*)node)) {
+        if (!RUBY_ATOMIC_LOAD(th->sched.node.ubf_listed)) {
             VM_ASSERT(!ubf_list_contain_p(th));
             ccan_list_add(&ubf_list_head, node);
+            RUBY_ATOMIC_SET(th->sched.node.ubf_listed, 1);
         }
     }
     rb_native_mutex_unlock(&ubf_list_lock);
@@ -2436,11 +2437,12 @@ unregister_ubf_list(rb_thread_t *th)
     /* we can't allow re-entry into ubf_list_head */
     VM_ASSERT(th->unblock.func == NULL);
 
-    if (!ccan_list_empty((struct ccan_list_head*)node)) {
+    if (RUBY_ATOMIC_LOAD(th->sched.node.ubf_listed)) {
         rb_native_mutex_lock(&ubf_list_lock);
         {
             VM_ASSERT(ubf_list_contain_p(th));
             ccan_list_del_init(node);
+            RUBY_ATOMIC_SET(th->sched.node.ubf_listed, 0);
         }
         rb_native_mutex_unlock(&ubf_list_lock);
     }
