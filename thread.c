@@ -560,6 +560,7 @@ thread_cleanup_func(void *th_ptr, int atfork)
         // fork (interrupters run concurrently); reinitialize it so that
         // thread_free's destroy is well-defined in the child.
         rb_native_mutex_initialize(&th->interrupt_lock);
+        rb_native_mutex_initialize(&th->interrupt_exec_lock);
         return;
     }
 
@@ -2871,10 +2872,13 @@ threadptr_get_interrupts(rb_thread_t *th)
 static void threadptr_interrupt_exec_exec(rb_thread_t *th);
 
 // Execute interrupts on currently running thread
+static bool threadptr_interrupt_exec_pending_p(rb_thread_t *th);
+
 // In certain situations, calling this function will raise an exception. Some examples are:
 //   * during VM shutdown (`rb_ractor_terminate_all`)
 //   * Call to Thread#exit for current thread (`rb_thread_kill`)
 //   * Call to Thread#raise for current thread
+
 int
 rb_threadptr_execute_interrupts(rb_thread_t *th, int blocking_timing)
 {
@@ -2926,7 +2930,7 @@ rb_threadptr_execute_interrupts(rb_thread_t *th, int blocking_timing)
                 th->status = prev_status;
             }
 
-            if (!ccan_list_empty(&th->interrupt_exec_tasks)) {
+            if (threadptr_interrupt_exec_pending_p(th)) {
                 enum rb_thread_status prev_status = th->status;
 
                 th->status = THREAD_RUNNABLE;
@@ -5362,6 +5366,7 @@ rb_thread_atfork_internal(rb_thread_t *th, void (*atfork)(rb_thread_t *, const r
 
     /* may be held by any thread in parent */
     rb_native_mutex_initialize(&th->interrupt_lock);
+    rb_native_mutex_initialize(&th->interrupt_exec_lock);
     rb_native_mutex_initialize(&vm->once_lock);
     rb_native_cond_initialize(&vm->once_cond);
     rb_jit_cont_init(); // cont.c's jit_cont_lock, likewise
@@ -5391,6 +5396,8 @@ terminate_atfork_i(rb_thread_t *th, const rb_thread_t *current_th)
         th->scheduler = Qnil;
 
         rb_native_mutex_initialize(&th->interrupt_lock);
+
+        rb_native_mutex_initialize(&th->interrupt_exec_lock);
         rb_mutex_abandon_keeping_mutexes(th);
         rb_mutex_abandon_locking_mutex(th);
         thread_cleanup_func(th, TRUE);
@@ -6043,6 +6050,7 @@ Init_Thread_Mutex(void)
     rb_native_mutex_initialize(&th->vm->once_lock);
     rb_native_cond_initialize(&th->vm->once_cond);
     rb_native_mutex_initialize(&th->interrupt_lock);
+    rb_native_mutex_initialize(&th->interrupt_exec_lock);
 }
 
 /*
@@ -6703,11 +6711,29 @@ rb_threadptr_interrupt_exec_task_mark(rb_thread_t *th)
 {
     struct rb_interrupt_exec_task *task;
 
-    ccan_list_for_each(&th->interrupt_exec_tasks, task, node) {
-        if (task->flags & rb_interrupt_exec_flag_value_data) {
-            rb_gc_mark((VALUE)task->data);
+    // other Ractors add tasks (rb_threadptr_interrupt_exec) while th's marks
+    rb_native_mutex_lock(&th->interrupt_exec_lock);
+    {
+        ccan_list_for_each(&th->interrupt_exec_tasks, task, node) {
+            if (task->flags & rb_interrupt_exec_flag_value_data) {
+                rb_gc_mark((VALUE)task->data);
+            }
         }
     }
+    rb_native_mutex_unlock(&th->interrupt_exec_lock);
+}
+
+static bool
+threadptr_interrupt_exec_pending_p(rb_thread_t *th)
+{
+    bool pending;
+
+    rb_native_mutex_lock(&th->interrupt_exec_lock);
+    {
+        pending = !ccan_list_empty(&th->interrupt_exec_tasks);
+    }
+    rb_native_mutex_unlock(&th->interrupt_exec_lock);
+    return pending;
 }
 
 // native thread safe
@@ -6723,9 +6749,15 @@ rb_threadptr_interrupt_exec(rb_thread_t *th, rb_interrupt_exec_func_t *func, voi
         .data = data,
     };
 
-    rb_native_mutex_lock(&th->interrupt_lock);
+    rb_native_mutex_lock(&th->interrupt_exec_lock);
     {
         ccan_list_add_tail(&th->interrupt_exec_tasks, &task->node);
+    }
+    rb_native_mutex_unlock(&th->interrupt_exec_lock);
+
+    // after the task is on the list: th looks for it once interrupted
+    rb_native_mutex_lock(&th->interrupt_lock);
+    {
         threadptr_set_interrupt_locked(th, true);
     }
     rb_native_mutex_unlock(&th->interrupt_lock);
@@ -6737,11 +6769,11 @@ threadptr_interrupt_exec_exec(rb_thread_t *th)
     while (1) {
         struct rb_interrupt_exec_task *task;
 
-        rb_native_mutex_lock(&th->interrupt_lock);
+        rb_native_mutex_lock(&th->interrupt_exec_lock);
         {
             task = ccan_list_pop(&th->interrupt_exec_tasks, struct rb_interrupt_exec_task, node);
         }
-        rb_native_mutex_unlock(&th->interrupt_lock);
+        rb_native_mutex_unlock(&th->interrupt_exec_lock);
 
         RUBY_DEBUG_LOG("task:%p", task);
 
@@ -6763,7 +6795,7 @@ threadptr_interrupt_exec_exec(rb_thread_t *th)
 static void
 threadptr_interrupt_exec_cleanup(rb_thread_t *th)
 {
-    rb_native_mutex_lock(&th->interrupt_lock);
+    rb_native_mutex_lock(&th->interrupt_exec_lock);
     {
         struct rb_interrupt_exec_task *task;
 
@@ -6771,7 +6803,7 @@ threadptr_interrupt_exec_cleanup(rb_thread_t *th)
             SIZED_FREE(task);
         }
     }
-    rb_native_mutex_unlock(&th->interrupt_lock);
+    rb_native_mutex_unlock(&th->interrupt_exec_lock);
 }
 
 // native thread safe
