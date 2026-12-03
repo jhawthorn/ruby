@@ -1243,6 +1243,8 @@ thread_sched_switch0(struct coroutine_context *current_cont, rb_thread_t *next_t
     ractor_sched_cancel_enq(next_th->vm, TH_SCHED(next_th));
 
     ruby_thread_set_native(next_th);
+    // next_th has its Ractor's turn (sched->running), so it is the running one
+    rb_ractor_set_current_ec(next_th->ractor, next_th->ec);
     native_thread_assign(nt, next_th);
 
     coroutine_transfer0(current_cont, next_th->sched.context, to_dead);
