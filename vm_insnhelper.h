@@ -13,7 +13,7 @@
 
 RUBY_EXTERN VALUE ruby_vm_const_missing_count;
 RUBY_EXTERN rb_serial_t ruby_vm_constant_cache_invalidations;
-RUBY_EXTERN rb_serial_t ruby_vm_constant_cache_misses;
+RUBY_EXTERN rbimpl_atomic_uint64_t ruby_vm_constant_cache_misses; /* counted by every Ractor */
 RUBY_EXTERN rb_serial_t ruby_vm_global_cvar_state;
 
 #if YJIT_STATS || ZJIT_STATS // We want vm_insn_count only on stats builds.

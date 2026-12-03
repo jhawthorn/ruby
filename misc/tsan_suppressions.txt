@@ -50,8 +50,6 @@ race:METHOD_ENTRY_FLAG_SET_ATOMIC
 # Inline caches and call cache updates
 # Multiple threads can race when updating shared call caches and constant caches.
 race_top:vm_cc_class_check
-race_top:rb_vm_opt_getconstant_path
-race_top:vm_ic_update
 
 # Race in shape_get_next where multiple threads simultaneously access and modify
 # RCLASS_MAX_IV_COUNT and RCLASS_VARIATION_COUNT fields in class objects.

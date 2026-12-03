@@ -769,7 +769,7 @@ unsigned int    ruby_vm_c_events_enabled = 0;
 unsigned int    ruby_vm_iseq_events_enabled = 0;
 
 rb_serial_t ruby_vm_constant_cache_invalidations = 0;
-rb_serial_t ruby_vm_constant_cache_misses = 0;
+rbimpl_atomic_uint64_t ruby_vm_constant_cache_misses = 0;
 rb_serial_t ruby_vm_global_cvar_state = 1;
 
 const struct rb_callcache rb_vm_empty_cc = {
@@ -810,7 +810,7 @@ static void thread_free(void *ptr);
 void
 rb_vm_inc_const_missing_count(void)
 {
-    ruby_vm_const_missing_count +=1;
+    RUBY_ATOMIC_VALUE_SET(ruby_vm_const_missing_count, RUBY_ATOMIC_VALUE_LOAD(ruby_vm_const_missing_count) + 1);
 }
 
 int
@@ -910,7 +910,7 @@ vm_stat(int argc, VALUE *argv, VALUE self)
         rb_hash_aset(hash, sym_##name, SERIALT2NUM(attr));
 
     SET(constant_cache_invalidations, ruby_vm_constant_cache_invalidations);
-    SET(constant_cache_misses, ruby_vm_constant_cache_misses);
+    SET(constant_cache_misses, (rb_serial_t)ATOMIC_U64_LOAD_RELAXED(ruby_vm_constant_cache_misses));
     SET(global_cvar_state, ruby_vm_global_cvar_state);
     SET(next_shape_id, (rb_serial_t)rb_shapes_count());
     SET(shape_cache_size, (rb_serial_t)rb_shapes_cache_size());
