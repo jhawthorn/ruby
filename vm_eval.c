@@ -425,10 +425,12 @@ gccct_method_search_slowpath(rb_vm_t *vm, VALUE klass, unsigned int index, const
         return cd.cc;
     }
 
-    if (UNLIKELY(!vm->global_cc_cache_table_used)) {
-        vm->global_cc_cache_table_used = true;
+    if (UNLIKELY(!RUBY_ATOMIC_LOAD(vm->global_cc_cache_table_used))) {
+        RUBY_ATOMIC_SET(vm->global_cc_cache_table_used, true);
     }
-    return vm->global_cc_cache_table[index] = cd.cc;
+    // Release: every Ractor reads the table without a lock (gccct_method_search)
+    rbimpl_atomic_ptr_store((volatile void **)&vm->global_cc_cache_table[index], (void *)cd.cc, RBIMPL_ATOMIC_RELEASE);
+    return cd.cc;
 }
 
 static void
@@ -478,7 +480,7 @@ gccct_method_search(rb_execution_context_t *ec, VALUE recv, ID mid, const struct
     // search global method cache
     unsigned int index = (unsigned int)(gccct_hash(klass, box_value, mid) % VM_GLOBAL_CC_CACHE_TABLE_SIZE);
     rb_vm_t *vm = rb_ec_vm_ptr(ec);
-    const struct rb_callcache *cc = vm->global_cc_cache_table[index];
+    const struct rb_callcache *cc = rbimpl_atomic_ptr_load((void **)&vm->global_cc_cache_table[index], RBIMPL_ATOMIC_ACQUIRE);
 
     if (LIKELY(cc)) {
         if (LIKELY(vm_cc_class_check(cc, klass))) {
@@ -505,10 +507,11 @@ VALUE
 rb_gccct_clear_table(void)
 {
     rb_vm_t *vm = GET_VM();
-    if (vm->global_cc_cache_table_used) {
-        const struct rb_callcache **const table = vm->global_cc_cache_table;
-        MEMZERO(table, struct rb_callcache *, VM_GLOBAL_CC_CACHE_TABLE_SIZE);
-        vm->global_cc_cache_table_used = false;
+    if (RUBY_ATOMIC_LOAD(vm->global_cc_cache_table_used)) {
+        for (int i = 0; i < VM_GLOBAL_CC_CACHE_TABLE_SIZE; i++) {
+            rbimpl_atomic_ptr_store((volatile void **)&vm->global_cc_cache_table[i], NULL, RBIMPL_ATOMIC_RELAXED);
+        }
+        RUBY_ATOMIC_SET(vm->global_cc_cache_table_used, false);
     }
     return Qnil;
 }

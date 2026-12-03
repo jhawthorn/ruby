@@ -57,9 +57,6 @@ race_top:vm_cc_class_check
 # This happens during instance variable shape transitions in multi-threaded code.
 race_top:shape_get_next
 
-# Non-atomic reads/writes
-race_top:gccct_method_search
-
 # Sets objspace->flags.dont_incremental while writebarrier may be running
 race_top:objspace_each_exec
 

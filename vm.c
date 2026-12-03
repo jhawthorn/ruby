@@ -3753,14 +3753,16 @@ rb_vm_mark(void *ptr)
         rb_id_table_foreach_values(&vm->negative_cme_table, vm_mark_negative_cme, NULL);
         rb_mark_tbl_no_pin(&vm->overloaded_cme_table);
         for (i=0; i<VM_GLOBAL_CC_CACHE_TABLE_SIZE; i++) {
-            const struct rb_callcache *cc = vm->global_cc_cache_table[i];
+            const struct rb_callcache *cc = rbimpl_atomic_ptr_load((void **)&vm->global_cc_cache_table[i], RBIMPL_ATOMIC_ACQUIRE);
 
             if (cc != NULL) {
                 if (!vm_cc_invalidated_p(cc)) {
                     rb_gc_mark((VALUE)cc);
                 }
                 else {
-                    vm->global_cc_cache_table[i] = NULL;
+                    // Don't clear an entry another Ractor has just replaced.
+                    rbimpl_atomic_ptr_cas((void **)&vm->global_cc_cache_table[i], (void *)cc, NULL,
+                                          RBIMPL_ATOMIC_RELAXED, RBIMPL_ATOMIC_RELAXED);
                 }
             }
         }
