@@ -4375,7 +4375,7 @@ aliased_callable_method_entry(const rb_callable_method_entry_t *me)
                 VM_ASSERT_TYPE(orig_me->owner, T_MODULE);
                 cme = rb_method_entry_complement_defined_class(orig_me, me->called_id, defined_class);
 
-                if (me->def->reference_count == 1) {
+                if (METHOD_DEF_REFCNT(RUBY_ATOMIC_LOAD(me->def->reference_count)) == 1) {
                     rbimpl_atomic_ptr_store((volatile void **)&me->def->body.alias.original_me,
                                             (void *)cme, RBIMPL_ATOMIC_RELEASE);
                     RB_OBJ_WRITTEN(me, Qundef, cme);

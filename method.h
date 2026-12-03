@@ -205,9 +205,13 @@ struct rb_method_definition_struct {
     BITFIELD(rb_method_type_t, type, VM_METHOD_TYPE_MINIMUM_BITS);
     unsigned int iseq_overload: 1;
     unsigned int no_redef_warning: 1;
-    unsigned int aliased : 1;
     unsigned int uncached : 1;
 
+    /* The method entries (and TracePoints) holding this definition, plus
+     * METHOD_DEF_ALIASED, set once an entry that is not a complement takes a
+     * second reference.  That flag is a bit of this atomic, and not a bit field
+     * beside type, because Ractors take references without the VM lock, while
+     * other Ractors read type and the rest of those bit fields. */
     rb_atomic_t reference_count;
 
     union {
@@ -232,6 +236,10 @@ struct rb_hook_list_struct;
 
 typedef struct rb_method_definition_struct rb_method_definition_t;
 STATIC_ASSERT(sizeof_method_def, offsetof(rb_method_definition_t, body) <= 8);
+
+#define METHOD_DEF_ALIASED (1U << 31)
+#define METHOD_DEF_REFCNT(reference_count) ((reference_count) & ~METHOD_DEF_ALIASED)
+#define METHOD_DEF_ALIASED_P(def) ((RUBY_ATOMIC_LOAD((def)->reference_count) & METHOD_DEF_ALIASED) != 0)
 
 /* Resolving an alias (aliased_callable_method_entry) republishes me->def or
  * def->body.alias.original_me while other ractors read them without the VM lock.
