@@ -257,7 +257,16 @@ rb_method_alias_original_me(const rb_method_definition_t *def)
     return (const rb_method_entry_t *)rbimpl_atomic_ptr_load((void **)&def->body.alias.original_me, RBIMPL_ATOMIC_ACQUIRE);
 }
 
-#define UNDEFINED_METHOD_ENTRY_P(me) (!(me) || !(me)->def || (me)->def->type == VM_METHOD_TYPE_UNDEF)
+/* The definition is loaded with acquire, as resolving an alias can replace it
+ * while other Ractors look the method up (see rb_method_entry_def_acquire). */
+static inline bool
+rb_method_entry_undefined_p(const rb_method_entry_t *me)
+{
+    if (!me) return true;
+    const rb_method_definition_t *def = rb_method_entry_def_acquire(me);
+    return !def || def->type == VM_METHOD_TYPE_UNDEF;
+}
+#define UNDEFINED_METHOD_ENTRY_P(me) rb_method_entry_undefined_p((const rb_method_entry_t *)(me))
 #define UNDEFINED_REFINED_METHOD_P(def) \
     ((def)->type == VM_METHOD_TYPE_REFINED && \
      UNDEFINED_METHOD_ENTRY_P((def)->body.refined.orig_me))
