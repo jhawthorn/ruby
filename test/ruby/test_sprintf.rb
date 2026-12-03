@@ -379,10 +379,12 @@ class TestSprintf < Test::Unit::TestCase
 
   def test_float_prec
     assert_equal("5.00", sprintf("%.2f",5.005))
-    assert_equal("5.01", sprintf("%.2f",5.015))
-    assert_equal("5.03", sprintf("%.2f",5.025))
+    assert_equal("5.02", sprintf("%.2f",5.015))
+    assert_equal("5.02", sprintf("%.2f",5.025))
     assert_equal("5.04", sprintf("%.2f",5.035))
-    assert_equal("14.675", sprintf("%.3f",14.6745))
+    assert_equal("14.674", sprintf("%.3f",14.6745))
+    assert_equal("5.01", sprintf("%.2f",5.015.prev_float))
+    assert_equal("5.03", sprintf("%.2f",5.025.next_float))
     assert_equal("0.1000000000000000055511151231257827021181583404541015625000",
                  sprintf("%.58f", 0.1))
     assert_equal("9.8578020794935e-309", sprintf("%.13e", 9.8578020794935457e-309))

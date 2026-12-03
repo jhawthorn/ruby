@@ -337,6 +337,20 @@ shortest(uint64_t m, int e, int *pp)
     return d;
 }
 
+static double uscale_parse(uint64_t d, int p);
+
+static uint64_t
+round_nearly_middle(unrounded u, int p, double d)
+{
+    uint64_t t = un_floor(u);
+
+    if (t >= 1 && t < uint64_pow10[14] && fabs(d) >= DBL_MIN &&
+        uscale_parse(t * 10 + 5, -(p + 1)) == fabs(d)) {
+        return t + (t & 1);
+    }
+    return un_round(u);
+}
+
 int
 ruby_dtoa(double d, int mode, int ndigits, int *decpt, int *sign, char *buf)
 {
@@ -367,9 +381,10 @@ ruby_dtoa(double d, int mode, int ndigits, int *decpt, int *sign, char *buf)
             u = uscale(m, e, p);
             dd = un_round(u);
             if (dd >= uint64_pow10[n]) {
-                dd = un_round(un_div(u, 10));
+                u = un_div(u, 10);
                 p--;
             }
+            dd = round_nearly_middle(u, p, d);
             goto fixed;
         }
     }
@@ -383,7 +398,7 @@ ruby_dtoa(double d, int mode, int ndigits, int *decpt, int *sign, char *buf)
             u = uscale(m, e, p);
             for (; p > ndigits && u > 1; p--) u = un_div(u, 10);
             p = ndigits;
-            dd = un_round(u);
+            dd = round_nearly_middle(u, p, d);
             if (dd == 0) {
                 *decpt = -ndigits;
                 return 0;
