@@ -24,8 +24,6 @@
 # sub_nounderflow includes non-atomic read, possibly other issue
 race_top:objspace_malloc_increase_body
 
-race_top:rb_check_deadlock
-
 # Races against timer thread setting th->sched.waiting_reason.flags
 race_top:thread_sched_wait_events
 

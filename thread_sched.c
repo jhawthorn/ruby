@@ -634,6 +634,22 @@ thread_sched_deq(struct rb_thread_sched *sched)
     return next_th;
 }
 
+// The number of ready threads, for a thread without the sched lock (the GVL
+// holder checking for a deadlock): threads waking up enqueue themselves
+// without the GVL.
+static int
+thread_sched_readyq_cnt(struct rb_thread_sched *sched)
+{
+    int cnt;
+
+    thread_sched_lock(sched, NULL);
+    {
+        cnt = sched->readyq_cnt;
+    }
+    thread_sched_unlock(sched, NULL);
+    return cnt;
+}
+
 // enqueue ready thread to the ready queue.
 static void
 thread_sched_enq(struct rb_thread_sched *sched, rb_thread_t *ready_th)

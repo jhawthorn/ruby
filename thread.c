@@ -6242,7 +6242,7 @@ rb_check_deadlock(rb_ractor_t *r)
 {
     if (GET_THREAD()->vm->thread_ignore_deadlock) return;
 
-    if (r->threads.sched.readyq_cnt > 0) return;
+    if (thread_sched_readyq_cnt(&r->threads.sched) > 0) return;
 
     int sleeper_num = rb_ractor_sleeper_thread_num(r);
     int ltnum = rb_ractor_living_thread_num(r);
