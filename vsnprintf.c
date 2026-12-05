@@ -1220,20 +1220,16 @@ error:
 
 #ifdef FLOATING_POINT
 
-extern int BSD__dtoa(double, int, int, int *, int *, char *);
+extern int BSD__dtoa_ndigits(double, int, int *, int *, char *);
+extern int BSD__dtoa_fixed(double, int, int *, int *, char *);
 extern int BSD__hdtoa(double, const char *, int, int *, int *, char *);
 
 static char *
 cvt(double value, int ndigits, int flags, char *sign, int *decpt, int ch, int *length, char *buf)
 {
-	int mode, dsgn, n;
+	int dsgn, n;
 	char *digits = buf, *bp, *rve;
 
-	if (ch == 'f')
-		mode = 3;
-	else {
-		mode = 2;
-	}
 	if (value < 0) {
 		value = -value;
 		*sign = '-';
@@ -1247,8 +1243,11 @@ cvt(double value, int ndigits, int flags, char *sign, int *decpt, int ch, int *l
 		    ch == 'a' ? lower_hexdigits : upper_hexdigits,
 		    ndigits, decpt, &dsgn, buf);
 	}
+	else if (ch == 'f') {
+	    n = BSD__dtoa_fixed(value, ndigits, decpt, &dsgn, buf);
+	}
 	else {
-	    n = BSD__dtoa(value, mode, ndigits, decpt, &dsgn, buf);
+	    n = BSD__dtoa_ndigits(value, ndigits, decpt, &dsgn, buf);
 	}
 	buf[n] = 0; /* n may be 0 */
 	rve = buf + n;

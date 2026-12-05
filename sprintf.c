@@ -28,6 +28,7 @@
 #include "internal/object.h"
 #include "internal/sanitizers.h"
 #include "internal/symbol.h"
+#include "internal/util.h"
 #include "ruby/encoding.h"
 #include "ruby/re.h"
 #include "ruby/util.h"
@@ -1036,7 +1037,8 @@ fmt_setup(char *buf, size_t size, int c, int flags, int width, int prec)
 # define u_quad_t unsigned LONG_LONG
 #endif
 #define FLOATING_POINT 1
-#define BSD__dtoa ruby_dtoa
+#define BSD__dtoa_ndigits ruby_dtoa_ndigits
+#define BSD__dtoa_fixed ruby_dtoa_fixed
 #define BSD__hdtoa ruby_hdtoa
 #ifdef RUBY_PRI_VALUE_MARK
 # define PRI_EXTRA_MARK RUBY_PRI_VALUE_MARK
@@ -1044,6 +1046,7 @@ fmt_setup(char *buf, size_t size, int c, int flags, int width, int prec)
 #define lower_hexdigits (ruby_hexdigits+0)
 #define upper_hexdigits (ruby_hexdigits+16)
 #include "vsnprintf.c"
+STATIC_ASSERT(dtoa_bufsize, BUF > RUBY_DTOA_BUFSIZE); /* + 1 for the NUL in cvt */
 
 static char *
 ruby_ultoa(unsigned long val, char *endp, int base, int flags)

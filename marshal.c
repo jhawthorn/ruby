@@ -465,8 +465,8 @@ w_float(double d, struct dump_arg *arg)
     }
     else {
         int decpt, sign, digs, len = 0;
-        char p[FLOAT_DIG];
-        digs = ruby_dtoa(d, 0, 0, &decpt, &sign, p);
+        char p[RUBY_DTOA_SHORTEST_BUFSIZE];
+        digs = ruby_dtoa_shortest(d, &decpt, &sign, p);
         if (sign) buf[len++] = '-';
         if (decpt < -3 || decpt > digs) {
             buf[len++] = p[0];

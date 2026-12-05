@@ -351,87 +351,103 @@ round_nearly_middle(unrounded u, int p, double d)
     return un_round(u);
 }
 
-int
-ruby_dtoa(double d, int mode, int ndigits, int *decpt, int *sign, char *buf)
+static int
+dtoa_zero(double d, int *decpt, int *sign, char *buf)
 {
-    uint64_t m, dd;
-    int e, p, n, len, more;
-
     *sign = signbit(d) ? 1 : 0;
-    if (d == 0) {
-        buf[0] = '0';
-        *decpt = 1;
-        return 1;
+    if (d != 0) return 0;
+    buf[0] = '0';
+    *decpt = 1;
+    return 1;
+}
+
+/* put_fixed writes the digits of dd * 10**-p, without trailing zeros. */
+static int
+put_fixed(uint64_t dd, int p, int *decpt, char *buf)
+{
+    int len = count_digits(dd);
+
+    put_digits(buf, len, dd);
+    *decpt = len - p;
+    return trim_zeros(buf, len);
+}
+
+int
+ruby_dtoa_shortest(double d, int *decpt, int *sign, char *buf)
+{
+    double a = fabs(d);
+    uint64_t m, dd;
+    int e, p;
+
+    if (dtoa_zero(d, decpt, sign, buf)) return 1;
+    if (a < 9007199254740992.0 && (double)(uint64_t)a == a) {
+        /* an integer below 2**53 is its own shortest form */
+        return put_fixed((uint64_t)a, 0, decpt, buf);
     }
     m = unpack(d, &e);
+    dd = shortest(m, e, &p);
+    RUBY_ASSERT(dd < uint64_pow10[RUBY_DTOA_SHORTEST_BUFSIZE]);
+    return put_fixed(dd, -p, decpt, buf);
+}
 
-    if (mode == 0) {
-        double a = fabs(d);
-        if (a < 9007199254740992.0 && (double)(uint64_t)a == a) {
-            /* an integer below 2**53 is its own shortest form */
-            dd = (uint64_t)a;
-            len = count_digits(dd);
-            put_digits(buf, len, dd);
-            *decpt = len;
-            return trim_zeros(buf, len);
-        }
-        dd = shortest(m, e, &p);
-        len = count_digits(dd);
-        put_digits(buf, len, dd);
-        *decpt = len + p;
-        return trim_zeros(buf, len);
-    }
+int
+ruby_dtoa_ndigits(double d, int ndigits, int *decpt, int *sign, char *buf)
+{
+    uint64_t m;
+    int e, len, more, n = ndigits < 1 ? 1 : ndigits;
 
-    if (mode == 2) {
-        n = ndigits < 1 ? 1 : ndigits;
-        if (n <= 18) {
-            unrounded u;
-            p = n - 1 - log10_pow2(e + 63);
-            u = uscale(m, e, p);
-            dd = un_round(u);
-            if (dd >= uint64_pow10[n]) {
-                u = un_div(u, 10);
-                p--;
-            }
-            dd = round_nearly_middle(u, p, d);
-            goto fixed;
+    if (dtoa_zero(d, decpt, sign, buf)) return 1;
+    m = unpack(d, &e);
+    if (n <= 18) {
+        int p = n - 1 - log10_pow2(e + 63);
+        unrounded u = uscale(m, e, p);
+
+        if (un_round(u) >= uint64_pow10[n]) {
+            u = un_div(u, 10);
+            p--;
         }
-    }
-    else {
-        int L = log10_pow2(e + 63);
-        n = L + 2 + ndigits;
-        if (n <= 18) {
-            unrounded u;
-            if (n < 1) n = 1;
-            p = n - 1 - L;
-            u = uscale(m, e, p);
-            for (; p > ndigits && u > 1; p--) u = un_div(u, 10);
-            p = ndigits;
-            dd = round_nearly_middle(u, p, d);
-            if (dd == 0) {
-                *decpt = -ndigits;
-                return 0;
-            }
-            goto fixed;
-        }
+        return put_fixed(round_nearly_middle(u, p, d), p, decpt, buf);
     }
 
     len = exact_digits(m >> 11, e + 11, buf, RUBY_DTOA_BUFSIZE, decpt, &more);
-    if (mode == 3) {
-        n = *decpt + ndigits;
-        if (n < 0) {
+    len = round_digits(buf, len, more, n, decpt);
+    return trim_zeros(buf, len);
+}
+
+int
+ruby_dtoa_fixed(double d, int ndigits, int *decpt, int *sign, char *buf)
+{
+    uint64_t m, dd;
+    int e, L, n, len, more;
+
+    if (dtoa_zero(d, decpt, sign, buf)) return 1;
+    m = unpack(d, &e);
+    L = log10_pow2(e + 63);
+    n = L + 2 + ndigits;
+    if (n <= 18) {
+        unrounded u;
+        int p;
+
+        if (n < 1) n = 1;
+        p = n - 1 - L;
+        u = uscale(m, e, p);
+        for (; p > ndigits && u > 1; p--) u = un_div(u, 10);
+        dd = round_nearly_middle(u, ndigits, d);
+        if (dd == 0) {
             *decpt = -ndigits;
             return 0;
         }
+        return put_fixed(dd, ndigits, decpt, buf);
+    }
+
+    len = exact_digits(m >> 11, e + 11, buf, RUBY_DTOA_BUFSIZE, decpt, &more);
+    n = *decpt + ndigits;
+    if (n < 0) {
+        *decpt = -ndigits;
+        return 0;
     }
     len = round_digits(buf, len, more, n, decpt);
     if (len == 0) *decpt = -ndigits;
-    return trim_zeros(buf, len);
-
-  fixed:
-    len = count_digits(dd);
-    put_digits(buf, len, dd);
-    *decpt = len - p;
     return trim_zeros(buf, len);
 }
 

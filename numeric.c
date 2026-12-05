@@ -952,9 +952,7 @@ rb_float_new_in_heap(double d)
 static VALUE
 flo_to_s(VALUE flt)
 {
-    enum {decimal_mant = DBL_MANT_DIG-DBL_DIG};
-    enum {float_dig = DBL_DIG+1};
-    char buf[float_dig + roomof(decimal_mant, CHAR_BIT) + 10];
+    char buf[RUBY_DTOA_SHORTEST_BUFSIZE + 1]; /* + 1 for the '.' */
     double value = RFLOAT_VALUE(flt);
     VALUE s;
     int sign, decpt, digs;
@@ -967,7 +965,7 @@ flo_to_s(VALUE flt)
     else if (isnan(value))
         return rb_usascii_str_new2("NaN");
 
-    digs = ruby_dtoa(value, 0, 0, &decpt, &sign, buf);
+    digs = ruby_dtoa_shortest(value, &decpt, &sign, buf);
     s = sign ? rb_usascii_str_new_cstr("-") : rb_usascii_str_new(0, 0);
     if (decpt > 0) {
         if (decpt < digs) {
