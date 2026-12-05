@@ -125,6 +125,8 @@ class CaseFolding
       name = $1
       body = $2
       body.gsub!(/\(unsigned char\)str\[(\d+)\]/, "bits_#{arity > 1 ? 'at' : 'of'}(#{argname}, \\1)")
+      # gperf 3.3 adds "(void) len;", but len is not a parameter here
+      body.sub!(/^[ \t]*\(void\) *len;\n/, "")
       "#{name}(#{argdecl})\n{\n#{body}}"
     }
     src.sub!(/const short *\*\n^(#{lookup})\s*\(.*?\).*?\n\{\n(.*)^\}/m) {
@@ -150,6 +152,8 @@ class CaseFolding
         "#{pre}{#{s}\n#{indent}}"
       }
       body.sub!(/\b(return\s+&)([^;]+);/, '\1'"#{key}_Table[#{v}].to;")
+      # gperf 3.3 returns "(short *) 0", which does not match the return type here
+      body.sub!(/\breturn\s+\(\s*short\s*\*\s*\)\s*0;/, "return 0;")
       "static const #{type} *\n#{name}(#{argdecl})\n{\n#{body}}"
     }
     src
