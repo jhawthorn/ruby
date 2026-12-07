@@ -383,11 +383,13 @@ class TestSprintf < Test::Unit::TestCase
     assert_equal("5.02", sprintf("%.2f",5.025))
     assert_equal("5.04", sprintf("%.2f",5.035))
     assert_equal("14.674", sprintf("%.3f",14.6745))
-    assert_equal("5.01", sprintf("%.2f",5.015.prev_float))
-    assert_equal("5.03", sprintf("%.2f",5.025.next_float))
+    assert_equal("5.02", sprintf("%.2f",5.015.prev_float))
+    assert_equal("5.02", sprintf("%.2f",5.025.next_float))
+    assert_equal("15466724.286878", sprintf("%f",15466724.286878508))
+    assert_equal("7.64e-310", sprintf("%.2e",7.645e-310))
     assert_equal("0.1000000000000000055511151231257827021181583404541015625000",
                  sprintf("%.58f", 0.1))
-    assert_equal("9.8578020794935e-309", sprintf("%.13e", 9.8578020794935457e-309))
+    assert_equal("9.8578020794936e-309", sprintf("%.13e", 9.8578020794935457e-309))
     bug12889 = '[ruby-core:77864] [Bug #12889]'
     assert_equal("1234567892", sprintf("%.0f", 1234567891.99999))
     assert_equal("1234567892", sprintf("%.0f", 1234567892.49999))

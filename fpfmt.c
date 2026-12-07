@@ -6,7 +6,12 @@
  * exact_digits, round_digits and parse_exact are adapted from Zig's
  * lib/std/fmt/fp.zig and lib/std/fmt/fp_bigint.zig
  * (https://codeberg.org/ziglang/zig), Copyright (c) Zig contributors,
- * under the MIT License. See LEGAL.
+ * under the MIT License.
+ *
+ * dtoa_nearly_middle is adapted from David M. Gay's dtoa(),
+ * Copyright (c) 1991, 2000, 2001 by Lucent Technologies.
+ *
+ * See LEGAL.
  */
 
 #include "internal/bits.h"
@@ -337,16 +342,115 @@ shortest(uint64_t m, int e, int *pp)
     return d;
 }
 
+static const double dtoa_tens[] = {
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12,
+    1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22
+};
+static const double dtoa_bigtens[] = {1e16, 1e32, 1e64, 1e128, 1e256};
+
+/*
+ * The floating point fast path of David Gay's dtoa(), reduced to its
+ * rounding decision.  Returns 1 if it could not tell which side of the
+ * middle value |v| is on, which Ruby has rounded to even since 2.4;
+ * 2 if in that case the exact path's own rounding applied (integers).
+ */
+static int
+dtoa_nearly_middle(double v, int fixed, int ndigits)
+{
+    double d = fabs(v), d2, ds, eps;
+    uint64_t b;
+    int be, i, j, j1, k, k_check = 1, ilim, ilim1, ieps = 2, is_int;
+    long L;
+
+    memcpy(&b, &d, sizeof(b));
+    be = (int)(b >> 52);
+    if (be) {
+        uint64_t b2 = (b & ((UINT64_C(1) << 52) - 1)) | (UINT64_C(1023) << 52);
+        memcpy(&d2, &b2, sizeof(d2));
+        i = be - 1023;
+    }
+    else {
+        int nbits = 64 - (int)nlz_int64(b);
+        uint32_t x = (uint32_t)(nbits > 32 ? b >> (nbits - 32) : b << (32 - nbits));
+        d2 = ldexp((double)x, -31);
+        i = nbits - 1075;
+    }
+    ds = (d2 - 1.5) * 0.289529654602168 + 0.1760912590558 + i * 0.301029995663981;
+    k = (int)ds;
+    if (ds < 0. && ds != k) k--;
+    if (k >= 0 && k <= 22) {
+        if (d < dtoa_tens[k]) k--;
+        k_check = 0;
+    }
+    is_int = d == floor(d) && k <= 14;
+    if (fixed) {
+        ilim = ndigits + k + 1;
+        ilim1 = ilim - 1;
+    }
+    else {
+        if (ndigits <= 0) ndigits = 1;
+        ilim = ilim1 = ndigits;
+    }
+    if (ilim < 0 || ilim > 14) return 0;
+
+    i = 0;
+    if (k > 0) {
+        ds = dtoa_tens[k & 0xf];
+        j = k >> 4;
+        if (j & 0x10) {
+            j &= 0x10 - 1;
+            d /= dtoa_bigtens[4];
+            ieps++;
+        }
+        for (; j; j >>= 1, i++) {
+            if (j & 1) {
+                ieps++;
+                ds *= dtoa_bigtens[i];
+            }
+        }
+        d /= ds;
+    }
+    else if ((j1 = -k) != 0) {
+        d *= dtoa_tens[j1 & 0xf];
+        for (j = j1 >> 4; j; j >>= 1, i++) {
+            if (j & 1) {
+                ieps++;
+                d *= dtoa_bigtens[i];
+            }
+        }
+    }
+    if (k_check && d < 1. && ilim > 0) {
+        if (ilim1 <= 0) return 0;
+        ilim = ilim1;
+        k--;
+        d *= 10.;
+        ieps++;
+    }
+    eps = ldexp(ieps * d + 7., -52);
+    if (ilim == 0) return 0;
+    eps *= dtoa_tens[ilim - 1];
+    for (i = 1;; i++, d *= 10.) {
+        L = (long)d;
+        if (!(d -= L)) ilim = i;
+        if (i == ilim) {
+            if (d > 0.5 + eps) return 0;
+            if (d < 0.5 - eps) return 0;
+            return is_int ? 2 : 1;
+        }
+    }
+}
+
 static double uscale_parse(uint64_t d, int p);
 
 static uint64_t
-round_nearly_middle(unrounded u, int p, double d)
+round_nearly_middle(unrounded u, int fixed, int ndigits, double d)
 {
     uint64_t t = un_floor(u);
+    int h;
 
-    if (t >= 1 && t < uint64_pow10[14] && fabs(d) >= DBL_MIN &&
-        uscale_parse(t * 10 + 5, -(p + 1)) == fabs(d)) {
-        return t + (t & 1);
+    if (t >= 1 && t < uint64_pow10[14] && (h = dtoa_nearly_middle(d, fixed, ndigits)) != 0) {
+        if (t & 1) return t + 1;
+        if (h == 1) return t;
     }
     return un_round(u);
 }
@@ -406,7 +510,7 @@ ruby_dtoa_ndigits(double d, int ndigits, int *decpt, int *sign, char *buf)
             u = un_div(u, 10);
             p--;
         }
-        return put_fixed(round_nearly_middle(u, p, d), p, decpt, buf);
+        return put_fixed(round_nearly_middle(u, 0, ndigits, d), p, decpt, buf);
     }
 
     len = exact_digits(m >> 11, e + 11, buf, RUBY_DTOA_BUFSIZE, decpt, &more);
@@ -432,7 +536,7 @@ ruby_dtoa_fixed(double d, int ndigits, int *decpt, int *sign, char *buf)
         p = n - 1 - L;
         u = uscale(m, e, p);
         for (; p > ndigits && u > 1; p--) u = un_div(u, 10);
-        dd = round_nearly_middle(u, ndigits, d);
+        dd = round_nearly_middle(u, 1, ndigits, d);
         if (dd == 0) {
             *decpt = -ndigits;
             return 0;
