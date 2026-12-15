@@ -512,8 +512,13 @@ rb_iseq_mark_and_move_each_body_value(const struct rb_gc_mark_ctx *ctx, const rb
         IC ics = ISEQ_IS_IC_ENTRIES(body);
         const unsigned int ic_size = iseq_body_ic_size(body);
         for (unsigned int i = 0; i < ic_size; i++) {
-            if (ics[i].entry) {
-                rb_gc_mark_and_move_ptr_ctx(ctx, &ics[i].entry);
+            // Other Ractors can fill this cache while this one marks (see
+            // vm_ic_update).
+            VALUE entry = (VALUE)rbimpl_atomic_ptr_load((void **)&ics[i].entry, RBIMPL_ATOMIC_ACQUIRE);
+            if (entry) {
+                VALUE moved = entry;
+                rb_gc_mark_and_move_ctx(ctx, &moved);
+                if (moved != entry) ics[i].entry = (struct iseq_inline_constant_cache_entry *)moved;
             }
         }
 
