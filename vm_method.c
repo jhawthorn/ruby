@@ -326,7 +326,8 @@ vm_cme_invalidate(rb_callable_method_entry_t *cme)
 static int
 rb_clear_constant_cache_for_id_i(st_data_t ic, st_data_t arg)
 {
-    ((IC) ic)->entry = NULL;
+    // other Ractors read it without the VM lock (vm_ic_entry)
+    rbimpl_atomic_ptr_store((volatile void **)&((IC) ic)->entry, NULL, RBIMPL_ATOMIC_RELAXED);
     return ST_CONTINUE;
 }
 

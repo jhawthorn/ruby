@@ -7052,6 +7052,14 @@ vm_inlined_ic_hit_p(VALUE flags, VALUE value, const rb_cref_t *ic_cref, rb_seria
     return false;
 }
 
+// Acquire: pairs with the atomic store in vm_ic_update, which another Ractor
+// running the same iseq may have done.
+static inline const struct iseq_inline_constant_cache_entry *
+vm_ic_entry(IC ic)
+{
+    return rbimpl_atomic_ptr_load((void **)&ic->entry, RBIMPL_ATOMIC_ACQUIRE);
+}
+
 static bool
 vm_ic_hit_p(const struct iseq_inline_constant_cache_entry *ice, const VALUE *reg_ep)
 {
@@ -7063,15 +7071,16 @@ vm_ic_hit_p(const struct iseq_inline_constant_cache_entry *ice, const VALUE *reg
 bool
 rb_vm_ic_hit_p(IC ic, const VALUE *reg_ep)
 {
-    return ic->entry && vm_ic_hit_p(ic->entry, reg_ep);
+    const struct iseq_inline_constant_cache_entry *ice = vm_ic_entry(ic);
+    return ice && vm_ic_hit_p(ice, reg_ep);
 }
 
 static struct iseq_inline_constant_cache_entry *
 vm_ic_update(const rb_execution_context_t *ec, const rb_iseq_t *iseq, IC ic, VALUE val, const VALUE *reg_ep)
 {
-    if (ruby_vm_const_missing_count > 0) {
-        ruby_vm_const_missing_count = 0;
-        ic->entry = NULL;
+    if (RUBY_ATOMIC_VALUE_LOAD(ruby_vm_const_missing_count) > 0) {
+        RUBY_ATOMIC_VALUE_SET(ruby_vm_const_missing_count, 0);
+        rbimpl_atomic_ptr_store((volatile void **)&ic->entry, NULL, RBIMPL_ATOMIC_RELAXED);
         return NULL;
     }
 
@@ -7111,7 +7120,7 @@ rb_vm_opt_getconstant_path(rb_execution_context_t *ec, rb_control_frame_t *const
 {
     VALUE val;
     const rb_const_path_t const_path = ic->const_path;
-    struct iseq_inline_constant_cache_entry *ice = ic->entry;
+    const struct iseq_inline_constant_cache_entry *ice = vm_ic_entry(ic);
 
     if (ice && vm_ic_hit_p(ice, GET_EP())) {
         val = ice->value;
@@ -7123,7 +7132,7 @@ rb_vm_opt_getconstant_path(rb_execution_context_t *ec, rb_control_frame_t *const
         VM_ASSERT(val == vm_get_ev_const_chain(ec, const_path) || rb_multi_ractor_p());
     }
     else {
-        ruby_vm_constant_cache_misses++;
+        ATOMIC_U64_FETCH_ADD_RELAXED(ruby_vm_constant_cache_misses, 1);
         val = vm_get_ev_const_chain(ec, const_path);
         struct iseq_inline_constant_cache_entry *filled = vm_ic_update(ec, CFP_ISEQ(GET_CFP()), ic, val, GET_EP());
         vm_ic_track_const_chain(GET_CFP(), ic, const_path);
@@ -7133,8 +7142,8 @@ rb_vm_opt_getconstant_path(rb_execution_context_t *ec, rb_control_frame_t *const
         // So we must lookup again, after tracking, in case we filled the cache with a stale value.
         if (filled && rb_multi_ractor_p()) {
             VALUE recheck = vm_get_ev_const_chain(ec, const_path);
-            if (recheck != val || ruby_vm_const_missing_count > 0) {
-                ruby_vm_const_missing_count = 0;
+            if (recheck != val || RUBY_ATOMIC_VALUE_LOAD(ruby_vm_const_missing_count) > 0) {
+                RUBY_ATOMIC_VALUE_SET(ruby_vm_const_missing_count, 0);
                 RUBY_ATOMIC_PTR_CAS(ic->entry, filled, NULL);
                 val = recheck;
             }
